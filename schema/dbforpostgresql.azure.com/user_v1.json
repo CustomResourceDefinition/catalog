@@ -1,5 +1,8 @@
 {
   "type": "object",
+  "required": [
+    "spec"
+  ],
   "properties": {
     "apiVersion": {
       "type": "string"
@@ -13,12 +16,65 @@
     "spec": {
       "type": "object",
       "required": [
-        "localUser",
         "owner"
       ],
       "properties": {
+        "aadUser": {
+          "type": "object",
+          "required": [
+            "serverAdminUsername"
+          ],
+          "properties": {
+            "objectId": {
+              "type": "string"
+            },
+            "principalType": {
+              "type": "string",
+              "enum": [
+                "user",
+                "group",
+                "service"
+              ]
+            },
+            "serverAdminUsername": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "x-kubernetes-validations": [
+            {
+              "rule": "(has(self.objectId) \u0026\u0026 self.objectId != \"\") == (has(self.principalType) \u0026\u0026 self.principalType != \"\")",
+              "message": "spec.aadUser.objectId and spec.aadUser.principalType must be set together"
+            },
+            {
+              "rule": "(has(self.objectId) ? self.objectId : \"\") == (has(oldSelf.objectId) ? oldSelf.objectId : \"\")",
+              "message": "cannot change AAD user objectId"
+            },
+            {
+              "rule": "(has(self.principalType) ? self.principalType : \"\") == (has(oldSelf.principalType) ? oldSelf.principalType : \"\")",
+              "message": "cannot change AAD user principalType"
+            }
+          ]
+        },
         "azureName": {
           "type": "string"
+        },
+        "databasePrivileges": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "CONNECT",
+                "CREATE",
+                "TEMPORARY",
+                "TEMP",
+                "ALL",
+                "ALL PRIVILEGES"
+              ]
+            }
+          }
         },
         "localUser": {
           "type": "object",
@@ -110,7 +166,21 @@
           }
         }
       },
-      "additionalProperties": false
+      "additionalProperties": false,
+      "x-kubernetes-validations": [
+        {
+          "rule": "has(self.localUser) != has(self.aadUser)",
+          "message": "exactly one of spec.localUser or spec.aadUser must be set"
+        },
+        {
+          "rule": "!has(oldSelf.localUser) || has(self.localUser)",
+          "message": "cannot change from local user to AAD user"
+        },
+        {
+          "rule": "!has(oldSelf.aadUser) || has(self.aadUser)",
+          "message": "cannot change from AAD user to local user"
+        }
+      ]
     },
     "status": {
       "type": "object",

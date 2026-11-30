@@ -41,8 +41,47 @@ spec:
             type: object
           spec:
             properties:
+              aadUser:
+                properties:
+                  objectId:
+                    type: string
+                  principalType:
+                    enum:
+                    - user
+                    - group
+                    - service
+                    type: string
+                  serverAdminUsername:
+                    type: string
+                required:
+                - serverAdminUsername
+                type: object
+                x-kubernetes-validations:
+                - message: spec.aadUser.objectId and spec.aadUser.principalType must
+                    be set together
+                  rule: (has(self.objectId) && self.objectId != "") == (has(self.principalType)
+                    && self.principalType != "")
+                - message: cannot change AAD user objectId
+                  rule: '(has(self.objectId) ? self.objectId : "") == (has(oldSelf.objectId)
+                    ? oldSelf.objectId : "")'
+                - message: cannot change AAD user principalType
+                  rule: '(has(self.principalType) ? self.principalType : "") == (has(oldSelf.principalType)
+                    ? oldSelf.principalType : "")'
               azureName:
                 type: string
+              databasePrivileges:
+                additionalProperties:
+                  items:
+                    enum:
+                    - CONNECT
+                    - CREATE
+                    - TEMPORARY
+                    - TEMP
+                    - ALL
+                    - ALL PRIVILEGES
+                    type: string
+                  type: array
+                type: object
               localUser:
                 properties:
                   password:
@@ -101,9 +140,15 @@ spec:
                   type: string
                 type: array
             required:
-            - localUser
             - owner
             type: object
+            x-kubernetes-validations:
+            - message: exactly one of spec.localUser or spec.aadUser must be set
+              rule: has(self.localUser) != has(self.aadUser)
+            - message: cannot change from local user to AAD user
+              rule: '!has(oldSelf.localUser) || has(self.localUser)'
+            - message: cannot change from AAD user to local user
+              rule: '!has(oldSelf.aadUser) || has(self.aadUser)'
           status:
             properties:
               conditions:
@@ -133,6 +178,8 @@ spec:
                   type: object
                 type: array
             type: object
+        required:
+        - spec
         type: object
     served: true
     storage: true
