@@ -19,6 +19,10 @@
     "spec": {
       "description": "ValkeyNodeSpec defines the desired state of ValkeyNode.",
       "type": "object",
+      "required": [
+        "configRevision",
+        "sharedConfigMapName"
+      ],
       "properties": {
         "affinity": {
           "description": "Affinity defines the pod affinity/anti-affinity rules.",
@@ -814,11 +818,24 @@
           "type": "string"
         },
         "config": {
-          "description": "Config is the user-facing Valkey configuration, copied verbatim from the\nowning cluster's Spec.Config. The controller applies the subset of these\nkeys that are live-settable (see the operator's allowlist) via CONFIG SET;\nthe rest take effect on the next pod roll.",
+          "description": "Config is the user-facing Valkey configuration, copied verbatim from the\nowning cluster's Spec.Config. The controller applies the subset of these\nkeys that are live-settable (see the operator's allowlist) via CONFIG SET;\nthe rest take effect on the next pod roll. Keys are lowercase, as the\ncluster's are. An unchanged stored value stays valid.",
           "type": "object",
+          "maxProperties": 1000,
           "additionalProperties": {
             "type": "string"
-          }
+          },
+          "x-kubernetes-validations": [
+            {
+              "rule": "(oldSelf.hasValue() \u0026\u0026 oldSelf.value() == self) || (self.all(key, key == key.lowerAscii()))",
+              "message": "spec.config keys must be lowercase",
+              "optionalOldSelf": true
+            }
+          ]
+        },
+        "configRevision": {
+          "description": "ConfigRevision names the pinned config revision the pod template\nreferences: the first 12 hex characters of the SHA-256 of the rendered\nrestart-only config. The parent sets it. It stays at the live workload's\nrevision while only live-settable keys differ, so those changes roll\nnothing. The node writes the key valkey-\u003crev\u003e.conf in its ConfigMap\nvalkey-\u003cnode\u003e only when its own spec renders to this revision. A node\nstored before the field existed has none until its parent sets it.",
+          "type": "string",
+          "pattern": "^[0-9a-f]{12}$"
         },
         "containers": {
           "description": "Containers allows patching the default containers via a strategic merge\npatch. Existing containers (e.g. \"server\", \"metrics-exporter\") are merged\nby name; any container name not present in the defaults is appended.",
@@ -2561,7 +2578,7 @@
           "type": "object",
           "properties": {
             "annotations": {
-              "description": "Annotations added to the object. Values have no format rule, but keys and\nvalues together are limited to 256 KiB less the operator's own annotation.\nKeys under valkey.io/ are reserved for the operator.",
+              "description": "Annotations added to the object. Values have no format rule, but keys and\nvalues together are limited to 256 KiB.\nKeys under valkey.io/ are reserved for the operator.",
               "type": "object",
               "maxProperties": 1024,
               "additionalProperties": {
@@ -2569,8 +2586,8 @@
               },
               "x-kubernetes-validations": [
                 {
-                  "rule": "self.map(k, size(k) + size(self[k])).sum() \u003c= 262059",
-                  "message": "annotations must total at most 262059 characters (keys plus values): 256 KiB less the operator's valkey.io/config-hash annotation"
+                  "rule": "self.map(k, size(k) + size(self[k])).sum() \u003c= 262144",
+                  "message": "annotations must total at most 262144 characters (keys plus values)"
                 },
                 {
                   "rule": "self.all(k, k.matches('^([A-Za-z0-9]([-A-Za-z0-9]*[A-Za-z0-9])?([.][A-Za-z0-9]([-A-Za-z0-9]*[A-Za-z0-9])?)*/)?([A-Za-z0-9][-A-Za-z0-9_.]{0,61})?[A-Za-z0-9]$') \u0026\u0026 (!k.contains('/') || k.indexOf('/') \u003c= 253))",
@@ -2762,7 +2779,7 @@
           "additionalProperties": false
         },
         "preferredEndpointType": {
-          "description": "PreferredEndpointType is set by the ValkeyCluster controller from\nspec.networking.discovery. PreferredEndpointTypeHostname switches announce\nflags and managed config to hostname mode. Standalone nodes leave this empty\n(IP announce).",
+          "description": "PreferredEndpointType is set by the ValkeyCluster controller from\nspec.networking.discovery. PreferredEndpointTypeHostname switches announce\nflags and managed config to hostname mode. Empty means IP announce.",
           "type": "string",
           "enum": [
             "IP",
@@ -2772,6 +2789,131 @@
         "priorityClassName": {
           "description": "PriorityClassName is the name of an existing PriorityClass applied to\nthe pod, protecting it from eviction under resource pressure.",
           "type": "string"
+        },
+        "probes": {
+          "description": "Probes tunes the probes of the server container. The ValkeyCluster\ncontroller copies it from the cluster's spec.probes.",
+          "type": "object",
+          "properties": {
+            "liveness": {
+              "description": "Liveness tunes the liveness probe, or removes it.",
+              "type": "object",
+              "properties": {
+                "failureThreshold": {
+                  "description": "FailureThreshold is how many checks in a row may fail before the\nkubelet restarts the server container. Defaults to 5.",
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 1
+                },
+                "mode": {
+                  "description": "Mode selects the liveness check. BuiltIn runs the operator's built-in\ncheck. Disabled removes the probe, so the kubelet never restarts the\nserver container for failing it. Defaults to BuiltIn when unset.",
+                  "type": "string",
+                  "enum": [
+                    "BuiltIn",
+                    "Disabled"
+                  ]
+                },
+                "periodSeconds": {
+                  "description": "PeriodSeconds is how often the check runs. Defaults to 5.",
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 1
+                },
+                "timeoutSeconds": {
+                  "description": "TimeoutSeconds is how long Valkey has to answer a check. The probe's\nown timeout is one second longer, so that the check normally gives up\nfirst; a check that runs later fails on the probe's timeout instead.\nDefaults to 4.",
+                  "type": "integer",
+                  "format": "int32",
+                  "maximum": 3600,
+                  "minimum": 1
+                }
+              },
+              "additionalProperties": false,
+              "x-kubernetes-validations": [
+                {
+                  "rule": "!has(self.mode) || self.mode != 'Disabled' || !has(self.periodSeconds)",
+                  "message": "periodSeconds cannot be set when mode is Disabled",
+                  "reason": "FieldValueForbidden",
+                  "fieldPath": ".periodSeconds"
+                },
+                {
+                  "rule": "!has(self.mode) || self.mode != 'Disabled' || !has(self.timeoutSeconds)",
+                  "message": "timeoutSeconds cannot be set when mode is Disabled",
+                  "reason": "FieldValueForbidden",
+                  "fieldPath": ".timeoutSeconds"
+                },
+                {
+                  "rule": "!has(self.mode) || self.mode != 'Disabled' || !has(self.failureThreshold)",
+                  "message": "failureThreshold cannot be set when mode is Disabled",
+                  "reason": "FieldValueForbidden",
+                  "fieldPath": ".failureThreshold"
+                }
+              ]
+            },
+            "readiness": {
+              "description": "Readiness tunes the readiness probe.",
+              "type": "object",
+              "properties": {
+                "failureThreshold": {
+                  "description": "FailureThreshold is how many checks in a row may fail before the\ncontainer stops counting as ready. Defaults to 5.",
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 1
+                },
+                "periodSeconds": {
+                  "description": "PeriodSeconds is how often the check runs. Defaults to 5.",
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 1
+                },
+                "successThreshold": {
+                  "description": "SuccessThreshold is how many checks in a row must pass before the\ncontainer counts as ready, including after a failure. Defaults to 1.",
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 1
+                },
+                "timeoutSeconds": {
+                  "description": "TimeoutSeconds is how long Valkey has to answer a check. The probe's\nown timeout is one second longer, so that the check normally gives up\nfirst; a check that runs later fails on the probe's timeout instead.\nDefaults to 1.",
+                  "type": "integer",
+                  "format": "int32",
+                  "maximum": 3600,
+                  "minimum": 1
+                }
+              },
+              "additionalProperties": false
+            },
+            "startup": {
+              "description": "Startup tunes the startup probe. The liveness and readiness probes\nstart only after it passes.",
+              "type": "object",
+              "properties": {
+                "failureThreshold": {
+                  "description": "FailureThreshold is how many checks in a row may fail before the\nkubelet restarts the container. The probe gives up after\ninitialDelaySeconds + (failureThreshold - 1) x periodSeconds. A set\nvalue is used as is. Unset, it is the smallest value that gives up no\nsooner than 100s, or 400s on a cluster node without persistence, where\nprimary-handoff.sh can hold a restarted primary back for up to 300s for\na replica hand-off, and at least 3: 20 or 80 at the default delay and\nperiod. On a cluster without persistence that has replicas, a probe\nthat gives up before 400s is reported as a StartupProbeTooShort\nConfigurationWarning.",
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 1
+                },
+                "initialDelaySeconds": {
+                  "description": "InitialDelaySeconds is how long after the container starts the first\ncheck runs. Defaults to 5.",
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                },
+                "periodSeconds": {
+                  "description": "PeriodSeconds is how often the check runs. Defaults to 5.",
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 1
+                },
+                "timeoutSeconds": {
+                  "description": "TimeoutSeconds is how long Valkey has to answer a check. The probe's\nown timeout is one second longer, so that the check normally gives up\nfirst; a check that runs later fails on the probe's timeout instead.\nDefaults to 4.",
+                  "type": "integer",
+                  "format": "int32",
+                  "maximum": 3600,
+                  "minimum": 1
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
         },
         "resources": {
           "description": "Resources defines the resource requirements for the Valkey container.",
@@ -2838,10 +2980,6 @@
           },
           "additionalProperties": false
         },
-        "serverConfigMapName": {
-          "description": "ServerConfigMapName specifies the name of the ConfigMap that contains the\nscripts, and Valkey config for the ValkeyNode.",
-          "type": "string"
-        },
         "service": {
           "description": "Service is set by the ValkeyCluster controller from\nspec.networking.perNodeServices. When set, this node has one ClusterIP\nService. Unset means no Service.",
           "type": "object"
@@ -2852,6 +2990,11 @@
           "maxLength": 253,
           "minLength": 1,
           "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$"
+        },
+        "sharedConfigMapName": {
+          "description": "SharedConfigMapName names the ConfigMap the parent shares with its\nnodes. It holds the probe, init and primary handoff scripts. A pod does\nnot start until all four script keys are present.",
+          "type": "string",
+          "minLength": 1
         },
         "terminationGracePeriodSeconds": {
           "description": "TerminationGracePeriodSeconds is the pod termination grace period, set by\nthe ValkeyCluster controller so the graceful CLUSTER FAILOVER on SIGTERM\ncan complete before SIGKILL.",
@@ -3092,7 +3235,7 @@
           "type": "string"
         },
         "workloadRevision": {
-          "description": "WorkloadRevision is a hash of the fully built pod template the ValkeyCluster\ncontroller authorizes this node to apply. The ValkeyCluster controller sets\nit (cluster-owned nodes only) when advancing a roll. The ValkeyNode\ncontroller applies a rolling StatefulSet/Deployment template update only\nwhen the template it builds hashes to this value. Standalone nodes ignore\nthe field and apply immediately.",
+          "description": "WorkloadRevision is a hash of the fully built pod template the ValkeyCluster\ncontroller authorizes this node to apply. The ValkeyCluster controller sets\nit when advancing a roll. The ValkeyNode controller applies a rolling\nStatefulSet/Deployment template update only when the template it builds\nhashes to this value. A ValkeyNode without a ValkeyCluster parent is not\nreconciled.",
           "type": "string"
         },
         "workloadType": {
@@ -3152,6 +3295,38 @@
       "properties": {
         "appliedACLRevision": {
           "description": "AppliedACLRevision is the revision of the operator-managed aclfile that\nthe running server was last confirmed to hold, recorded as ACLApplied\nbecomes True.",
+          "type": "string"
+        },
+        "appliedLiveConfig": {
+          "description": "AppliedLiveConfig holds the live-settable keys of spec.config that the\nserver last accepted through CONFIG SET, recorded as LiveConfigApplied\nbecomes True.",
+          "type": "array",
+          "items": {
+            "description": "AppliedLiveConfigEntry is one live-settable directive the server accepted.",
+            "type": "object",
+            "required": [
+              "name",
+              "value"
+            ],
+            "properties": {
+              "name": {
+                "description": "Name is the directive name.",
+                "type": "string",
+                "minLength": 1
+              },
+              "value": {
+                "description": "Value is the directive's value.",
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          "x-kubernetes-list-map-keys": [
+            "name"
+          ],
+          "x-kubernetes-list-type": "map"
+        },
+        "appliedReplicationPasswordHash": {
+          "description": "AppliedReplicationPasswordHash is the sha256 of the replication password\nthe running server was last given with CONFIG SET primaryauth.",
           "type": "string"
         },
         "conditions": {
@@ -3230,6 +3405,11 @@
         "ready": {
           "description": "Ready indicates whether the ValkeyNode is ready to serve traffic.",
           "type": "boolean"
+        },
+        "replicationPasswordAppliedTime": {
+          "description": "ReplicationPasswordAppliedTime is when that CONFIG SET was sent. A server\ncontainer that started after it may hold an older password from the file.",
+          "type": "string",
+          "format": "date-time"
         },
         "role": {
           "description": "Role is the Valkey replication role of this node (primary or replica).",
