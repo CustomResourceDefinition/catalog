@@ -807,7 +807,7 @@
           "additionalProperties": false
         },
         "annotations": {
-          "description": "Annotations to add to each Fluentd pod.",
+          "description": "Annotations to add to the StatefulSet or DaemonSet and its pods.",
           "type": "object",
           "additionalProperties": {
             "type": "string"
@@ -2441,6 +2441,80 @@
                 },
                 "additionalProperties": false
               },
+              "prometheus": {
+                "description": "prometheus plugin, serves the metrics endpoint",
+                "type": "object",
+                "properties": {
+                  "aggregatedMetricsPath": {
+                    "description": "The HTTP path of the endpoint that aggregates the metrics of all workers. Defaults to /aggregated_metrics.",
+                    "type": "string"
+                  },
+                  "bind": {
+                    "description": "The bind address to listen to. Defaults to 127.0.0.1, so set it to 0.0.0.0 to scrape from outside the pod.",
+                    "type": "string"
+                  },
+                  "contentEncoding": {
+                    "description": "The encoding of the exposed metrics.",
+                    "type": "string",
+                    "enum": [
+                      "identity",
+                      "gzip"
+                    ]
+                  },
+                  "metricsPath": {
+                    "description": "The HTTP path of the metrics endpoint. Defaults to /metrics.",
+                    "type": "string"
+                  },
+                  "port": {
+                    "description": "The port to listen to. Defaults to 24231. Use 2021 to serve the metrics on the \"metrics\" port\nthat the operator already exposes on the Fluentd pods.",
+                    "type": "integer",
+                    "format": "int64"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "prometheusMonitor": {
+                "description": "prometheus_monitor plugin, collects buffer and retry metrics",
+                "type": "object",
+                "properties": {
+                  "interval": {
+                    "description": "The interval in seconds between metric updates. Defaults to 5.",
+                    "type": "integer",
+                    "format": "int32"
+                  },
+                  "labels": {
+                    "description": "Additional labels added to the metrics.",
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "additionalProperties": false
+              },
+              "prometheusOutputMonitor": {
+                "description": "prometheus_output_monitor plugin, collects output plugin metrics",
+                "type": "object",
+                "properties": {
+                  "gaugeAll": {
+                    "description": "Whether to expose the counters as gauges. Defaults to true.",
+                    "type": "boolean"
+                  },
+                  "interval": {
+                    "description": "The interval in seconds between metric updates. Defaults to 5.",
+                    "type": "integer",
+                    "format": "int32"
+                  },
+                  "labels": {
+                    "description": "Additional labels added to the metrics.",
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "additionalProperties": false
+              },
               "sample": {
                 "description": "in_sample plugin",
                 "type": "object",
@@ -3020,6 +3094,86 @@
           "additionalProperties": {
             "type": "string"
           }
+        },
+        "podDisruptionBudget": {
+          "description": "PodDisruptionBudget for the Fluentd pods, created and kept in sync by the operator.\nApplicable when the mode is \"collector\", and will be ignored when the mode is \"agent\"",
+          "type": "object",
+          "properties": {
+            "maxUnavailable": {
+              "description": "Number or percentage of Fluentd pods that can be unavailable.",
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "x-kubernetes-int-or-string": true
+            },
+            "minAvailable": {
+              "description": "Number or percentage of Fluentd pods that must stay available.",
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "x-kubernetes-int-or-string": true
+            }
+          },
+          "additionalProperties": false,
+          "x-kubernetes-validations": [
+            {
+              "rule": "has(self.minAvailable) != has(self.maxUnavailable)",
+              "message": "set exactly one of minAvailable and maxUnavailable"
+            }
+          ]
+        },
+        "ports": {
+          "description": "Ports represents additional ports of the fluentd container, also exposed by the fluentd service.\nUse it for inputs whose ports the operator doesn't know about, such as customPlugin sources.\nEvery port needs a name, because a service with several ports requires named ports. Don't\nrepeat the port and protocol of a forward or http input, which the service already exposes.",
+          "type": "array",
+          "items": {
+            "description": "ContainerPort represents a network port in a single container.",
+            "type": "object",
+            "required": [
+              "containerPort"
+            ],
+            "properties": {
+              "containerPort": {
+                "description": "Number of port to expose on the pod's IP address.\nThis must be a valid port number, 0 \u003c x \u003c 65536.",
+                "type": "integer",
+                "format": "int32"
+              },
+              "hostIP": {
+                "description": "What host IP to bind the external port to.",
+                "type": "string"
+              },
+              "hostPort": {
+                "description": "Number of port to expose on the host.\nIf specified, this must be a valid port number, 0 \u003c x \u003c 65536.\nIf HostNetwork is specified, this must match ContainerPort.\nMost containers do not need this.",
+                "type": "integer",
+                "format": "int32"
+              },
+              "name": {
+                "description": "If specified, this must be an IANA_SVC_NAME and unique within the pod. Each\nnamed port in a pod must have a unique name. Name for the port that can be\nreferred to by services.",
+                "type": "string"
+              },
+              "protocol": {
+                "description": "Protocol for port. Must be UDP, TCP, or SCTP.\nDefaults to \"TCP\".",
+                "type": "string",
+                "default": "TCP"
+              }
+            },
+            "additionalProperties": false
+          },
+          "x-kubernetes-validations": [
+            {
+              "rule": "self.all(p, has(p.name) \u0026\u0026 p.name != '')",
+              "message": "every port needs a name"
+            }
+          ]
         },
         "positionDB": {
           "description": "Storage for position db. You will use it if tail input is enabled.\nApplicable when the mode is \"agent\", and will be ignored when the mode is \"collector\"",

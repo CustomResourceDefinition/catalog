@@ -416,6 +416,91 @@
           },
           "additionalProperties": false
         },
+        "azureLogsIngestion": {
+          "description": "AzureLogsIngestion defines AzureLogsIngestion Output Configuration",
+          "type": "object",
+          "required": [
+            "clientID",
+            "clientSecret",
+            "dceURL",
+            "dcrID",
+            "tableName",
+            "tenantID"
+          ],
+          "properties": {
+            "clientID": {
+              "description": "Azure Active Directory application (client) ID",
+              "type": "string"
+            },
+            "clientSecret": {
+              "description": "Azure Active Directory application client secret",
+              "type": "object",
+              "properties": {
+                "valueFrom": {
+                  "description": "ValueSource defines how to find a value's key.",
+                  "type": "object",
+                  "properties": {
+                    "secretKeyRef": {
+                      "description": "Selects a key of a secret in the pod's namespace",
+                      "type": "object",
+                      "required": [
+                        "key"
+                      ],
+                      "properties": {
+                        "key": {
+                          "description": "The key of the secret to select from.  Must be a valid secret key.",
+                          "type": "string"
+                        },
+                        "name": {
+                          "description": "Name of the referent.\nThis field is effectively required, but due to backwards compatibility is\nallowed to be empty. Instances of this type with an empty value here are\nalmost certainly wrong.\nMore info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names",
+                          "type": "string",
+                          "default": ""
+                        },
+                        "optional": {
+                          "description": "Specify whether the Secret or its key must be defined",
+                          "type": "boolean"
+                        }
+                      },
+                      "additionalProperties": false,
+                      "x-kubernetes-map-type": "atomic"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "additionalProperties": false
+            },
+            "compress": {
+              "description": "Enable gzip compression of the request body.",
+              "type": "boolean"
+            },
+            "dceURL": {
+              "description": "Data Collection Endpoint (DCE) URL",
+              "type": "string"
+            },
+            "dcrID": {
+              "description": "Data Collection Rule (DCR) immutable ID",
+              "type": "string"
+            },
+            "tableName": {
+              "description": "Name of the destination table the records are ingested into",
+              "type": "string"
+            },
+            "tenantID": {
+              "description": "Azure Active Directory tenant ID",
+              "type": "string"
+            },
+            "timeGenerated": {
+              "description": "If set, overrides the timeKey value with the `time-generated-field` HTTP header value.",
+              "type": "boolean"
+            },
+            "timeKey": {
+              "description": "Specify the name of the key where the timestamp is stored.",
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        },
         "cloudWatch": {
           "description": "CloudWatch defines CloudWatch Output Configuration",
           "type": "object",
@@ -1128,6 +1213,10 @@
               "description": "The character to separate each pair. Applicable only if format is ltsv.",
               "type": "string"
             },
+            "mkdir": {
+              "description": "Recursively create the output directory if it does not exist. The directories are created with permissions 0755.",
+              "type": "boolean"
+            },
             "path": {
               "description": "Absolute directory path to store files. If not set, Fluent Bit will write the files on it's own positioned directory.",
               "type": "string"
@@ -1221,6 +1310,13 @@
           "description": "Forward defines Forward Output configuration.",
           "type": "object",
           "properties": {
+            "compress": {
+              "description": "Set to gzip to enable gzip compression. Incompatible with timeAsInteger set to true and with tags\nset dynamically using the Rewrite Tag filter. Requires Fluentd server v0.14.7 or later.",
+              "type": "string",
+              "enum": [
+                "gzip"
+              ]
+            },
             "emptySharedKey": {
               "description": "Use this option to connect to Fluentd with a zero-length secret.",
               "type": "boolean"
@@ -1481,6 +1577,10 @@
                 }
               },
               "additionalProperties": false
+            },
+            "totalLimitSize": {
+              "description": "Limit the maximum number of Chunks in the filesystem for the current output logical destination.",
+              "type": "string"
             },
             "username": {
               "description": "Specify the username to present to a Fluentd server that enables user_auth.",
@@ -2502,6 +2602,45 @@
                 "type": "string"
               }
             },
+            "rdkafkaSecrets": {
+              "description": "Librdkafka properties whose values are read from a Secret, for example sasl.username or sasl.password.\nA property set in both rdkafka and rdkafkaSecrets takes its value from rdkafkaSecrets.",
+              "type": "object",
+              "additionalProperties": {
+                "description": "Secret defines the key of a value.",
+                "type": "object",
+                "properties": {
+                  "valueFrom": {
+                    "description": "ValueSource defines how to find a value's key.",
+                    "type": "object",
+                    "properties": {
+                      "secretKeyRef": {
+                        "description": "Selects a key of a secret in the pod's namespace",
+                        "type": "object",
+                        "required": [
+                          "key"
+                        ],
+                        "properties": {
+                          "key": {
+                            "description": "The key of the secret to select from.  Must be a valid secret key.",
+                            "type": "string"
+                          },
+                          "name": {
+                            "description": "Name of the referent.\nThis field is effectively required, but due to backwards compatibility is\nallowed to be empty. Instances of this type with an empty value here are\nalmost certainly wrong.\nMore info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names",
+                            "type": "string",
+                            "default": ""
+                          },
+                          "optional": {
+                            "description": "Specify whether the Secret or its key must be defined",
+                            "type": "boolean"
+                          }
+                        },
+                        "x-kubernetes-map-type": "atomic"
+                      }
+                    }
+                  }
+                }
+              }
+            },
             "timestampFormat": {
               "description": "iso8601 or double",
               "type": "string"
@@ -2882,7 +3021,7 @@
               }
             },
             "structuredMetadataKeys": {
-              "description": "Optional list of record keys that will be placed as structured metadata.\nThis allows using record accessor patterns (e.g. $kubernetes['pod_name']) to reference record keys.",
+              "description": "Optional list of record keys whose values are maps, written as structured_metadata_map_keys.\nEvery key/value pair of those maps is added as structured metadata (e.g. $kubernetes['labels']).\nRequires Fluent Bit 4.0+.",
               "type": "array",
               "items": {
                 "type": "string"

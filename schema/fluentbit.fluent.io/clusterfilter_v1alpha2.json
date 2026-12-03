@@ -17,6 +17,10 @@
       "description": "Specification of desired Filter configuration.",
       "type": "object",
       "properties": {
+        "afterNamespaceFilters": {
+          "description": "AfterNamespaceFilters places a ClusterFilter after the namespaced Filters in the pipeline,\nso it processes records after they have been through them. ClusterFilters run before the\nnamespaced Filters by default. Only applies to ClusterFilters, a namespaced Filter that sets it is rejected.",
+          "type": "boolean"
+        },
         "filters": {
           "description": "A set of filter plugins in order.",
           "type": "array",
@@ -91,6 +95,73 @@
                     "description": "YamlConfig holds the unsupported plugins yaml configurations, it only works when the ConfigFileFormat is yaml",
                     "type": "object",
                     "x-kubernetes-preserve-unknown-fields": true
+                  }
+                },
+                "additionalProperties": false
+              },
+              "geoip2": {
+                "description": "GeoIP2 defines a GeoIP2 Filter configuration.",
+                "type": "object",
+                "required": [
+                  "database",
+                  "lookupKeys",
+                  "records"
+                ],
+                "properties": {
+                  "alias": {
+                    "description": "Alias for the plugin",
+                    "type": "string"
+                  },
+                  "database": {
+                    "description": "Path to the MMDB database file (.mmdb), e.g. /fluent-bit/geoip/GeoLite2-City.mmdb.\nThe file can be mounted into the Fluent Bit pod with the volumes and volumeMounts of the FluentBit resource.",
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "lookupKeys": {
+                    "description": "Keys of the record whose value is an IP address to look up.",
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "string",
+                      "pattern": "^\\S+$"
+                    }
+                  },
+                  "records": {
+                    "description": "Keys to append to the record, with the value looked up in the database.",
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "description": "GeoIP2Record appends Key to the record, with the value found at Value in the database for the IP address in LookupKey.",
+                      "type": "object",
+                      "required": [
+                        "key",
+                        "lookupKey",
+                        "value"
+                      ],
+                      "properties": {
+                        "key": {
+                          "description": "Key appended to the record.",
+                          "type": "string",
+                          "pattern": "^\\S+$"
+                        },
+                        "lookupKey": {
+                          "description": "Lookup key holding the IP address to look up. It must be one of lookupKeys, otherwise the value is null.",
+                          "type": "string",
+                          "pattern": "^\\S+$"
+                        },
+                        "value": {
+                          "description": "Path of the value in the database, written as %{path}, e.g. %{country.names.en} or %{location.latitude}.\nThe path is 1 to 63 printable ASCII characters long, without spaces.\nFluent Bit splits it on dots into at most 9 segments, so any further dots stay in the last segment.",
+                          "type": "string",
+                          "pattern": "^%\\{[!-|~]{1,63}\\}$"
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  },
+                  "retryLimit": {
+                    "description": "RetryLimit describes how many times fluent-bit should retry to send data to a specific output. If set to false fluent-bit will try indefinitely. If set to any integer N\u003e0 it will try at most N+1 times. Leading zeros are not allowed (values such as 007, 0150, 01 do not work). If this property is not defined fluent-bit will use the default value: 1.",
+                    "type": "string",
+                    "pattern": "^(((f|F)alse)|(no_limits)|(no_retries)|([1-9]+[0-9]*))$"
                   }
                 },
                 "additionalProperties": false
@@ -334,6 +405,19 @@
                       "type": "string"
                     }
                   },
+                  "flushIntervalNsec": {
+                    "description": "The interval for metrics emission, in nanoseconds. Works together with flushIntervalSec.",
+                    "type": "integer",
+                    "format": "int32",
+                    "maximum": 999999999,
+                    "minimum": 0
+                  },
+                  "flushIntervalSec": {
+                    "description": "The interval for metrics emission, in seconds. If flushIntervalSec and flushIntervalNsec are both\nunset or 0, metrics are emitted right after each filter match. Otherwise they are emitted at\nthis interval, which lowers resource usage under high load.",
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  },
                   "kubernetesMode": {
                     "description": "If enabled, it will automatically put pod_id, pod_name, namespace_name, docker_id and container_name\ninto the metric as labels. This option is intended to be used in combination with the kubernetes filter plugin.",
                     "type": "boolean"
@@ -444,6 +528,10 @@
                     "additionalProperties": false,
                     "x-kubernetes-map-type": "atomic"
                   },
+                  "scriptNamespace": {
+                    "description": "Namespace of the ConfigMap that holds the script. Only used by a ClusterFilter,\nwhere it defaults to the namespace of the ClusterFluentBitConfig. A namespaced\nFilter always reads the ConfigMap from its own namespace and ignores this field.\nWhen the operator only watches some namespaces, this must be one of them.",
+                    "type": "string"
+                  },
                   "timeAsTable": {
                     "description": "By default when the Lua script is invoked, the record timestamp is passed as a\nFloating number which might lead to loss precision when the data is converted back.\nIf you desire timestamp precision enabling this option will pass the timestamp as\na Lua table with keys sec for seconds since epoch and nsec for nanoseconds.",
                     "type": "boolean"
@@ -485,7 +573,7 @@
                           "type": "string"
                         },
                         "keyDoesNotExist": {
-                          "description": "Is true if KEY does not exist",
+                          "description": "Is true if KEY does not exist.\nDeprecated: Fluent Bit only reads the key, so the value of each entry is\nignored. Use KeyNotExists instead.",
                           "type": "object",
                           "additionalProperties": {
                             "type": "string"
@@ -493,6 +581,10 @@
                         },
                         "keyExists": {
                           "description": "Is true if KEY exists",
+                          "type": "string"
+                        },
+                        "keyNotExists": {
+                          "description": "Is true if KEY does not exist. Same as KeyDoesNotExist, but takes only the key.",
                           "type": "string"
                         },
                         "keyValueDoesNotEqual": {
@@ -845,6 +937,42 @@
                 },
                 "additionalProperties": false
               },
+              "sysinfo": {
+                "description": "Sysinfo defines a Sysinfo Filter configuration.",
+                "type": "object",
+                "properties": {
+                  "alias": {
+                    "description": "Alias for the plugin",
+                    "type": "string"
+                  },
+                  "fluentBitVersionKey": {
+                    "description": "Key to append the Fluent Bit version under.",
+                    "type": "string"
+                  },
+                  "hostnameKey": {
+                    "description": "Key to append the hostname under. In Kubernetes this is the hostname of the Fluent Bit pod,\nwhich is the pod name unless hostNetwork is enabled, in which case it is the node hostname.",
+                    "type": "string"
+                  },
+                  "kernelVersionKey": {
+                    "description": "Key to append the kernel version under. Only supported on Linux.",
+                    "type": "string"
+                  },
+                  "osNameKey": {
+                    "description": "Key to append the operating system name under, e.g. linux.",
+                    "type": "string"
+                  },
+                  "osVersionKey": {
+                    "description": "Key to append the operating system version under. Only supported on Linux.",
+                    "type": "string"
+                  },
+                  "retryLimit": {
+                    "description": "RetryLimit describes how many times fluent-bit should retry to send data to a specific output. If set to false fluent-bit will try indefinitely. If set to any integer N\u003e0 it will try at most N+1 times. Leading zeros are not allowed (values such as 007, 0150, 01 do not work). If this property is not defined fluent-bit will use the default value: 1.",
+                    "type": "string",
+                    "pattern": "^(((f|F)alse)|(no_limits)|(no_retries)|([1-9]+[0-9]*))$"
+                  }
+                },
+                "additionalProperties": false
+              },
               "throttle": {
                 "description": "Throttle defines a Throttle configuration.",
                 "type": "object",
@@ -879,6 +1007,176 @@
                   }
                 },
                 "additionalProperties": false
+              },
+              "typeConverter": {
+                "description": "TypeConverter defines a Type Converter Filter configuration.",
+                "type": "object",
+                "properties": {
+                  "alias": {
+                    "description": "Alias for the plugin",
+                    "type": "string"
+                  },
+                  "floatKeys": {
+                    "description": "Conversions of keys whose value is a float.",
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "description": "TypeConversion converts the value of FromKey to Type and appends it to the record as ToKey.",
+                      "type": "object",
+                      "required": [
+                        "fromKey",
+                        "toKey",
+                        "type"
+                      ],
+                      "properties": {
+                        "fromKey": {
+                          "description": "Key whose value is converted.",
+                          "type": "string",
+                          "pattern": "^\\S+$"
+                        },
+                        "toKey": {
+                          "description": "Key the converted value is appended under.",
+                          "type": "string",
+                          "pattern": "^\\S+$"
+                        },
+                        "type": {
+                          "description": "Data type the value is converted to.",
+                          "type": "string",
+                          "enum": [
+                            "int",
+                            "uint",
+                            "float",
+                            "string"
+                          ]
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  },
+                  "intKeys": {
+                    "description": "Conversions of keys whose value is an integer.",
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "description": "TypeConversion converts the value of FromKey to Type and appends it to the record as ToKey.",
+                      "type": "object",
+                      "required": [
+                        "fromKey",
+                        "toKey",
+                        "type"
+                      ],
+                      "properties": {
+                        "fromKey": {
+                          "description": "Key whose value is converted.",
+                          "type": "string",
+                          "pattern": "^\\S+$"
+                        },
+                        "toKey": {
+                          "description": "Key the converted value is appended under.",
+                          "type": "string",
+                          "pattern": "^\\S+$"
+                        },
+                        "type": {
+                          "description": "Data type the value is converted to.",
+                          "type": "string",
+                          "enum": [
+                            "int",
+                            "uint",
+                            "float",
+                            "string"
+                          ]
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  },
+                  "retryLimit": {
+                    "description": "RetryLimit describes how many times fluent-bit should retry to send data to a specific output. If set to false fluent-bit will try indefinitely. If set to any integer N\u003e0 it will try at most N+1 times. Leading zeros are not allowed (values such as 007, 0150, 01 do not work). If this property is not defined fluent-bit will use the default value: 1.",
+                    "type": "string",
+                    "pattern": "^(((f|F)alse)|(no_limits)|(no_retries)|([1-9]+[0-9]*))$"
+                  },
+                  "strKeys": {
+                    "description": "Conversions of keys whose value is a string.",
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "description": "TypeConversion converts the value of FromKey to Type and appends it to the record as ToKey.",
+                      "type": "object",
+                      "required": [
+                        "fromKey",
+                        "toKey",
+                        "type"
+                      ],
+                      "properties": {
+                        "fromKey": {
+                          "description": "Key whose value is converted.",
+                          "type": "string",
+                          "pattern": "^\\S+$"
+                        },
+                        "toKey": {
+                          "description": "Key the converted value is appended under.",
+                          "type": "string",
+                          "pattern": "^\\S+$"
+                        },
+                        "type": {
+                          "description": "Data type the value is converted to.",
+                          "type": "string",
+                          "enum": [
+                            "int",
+                            "uint",
+                            "float",
+                            "string"
+                          ]
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  },
+                  "uintKeys": {
+                    "description": "Conversions of keys whose value is an unsigned integer.",
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "description": "TypeConversion converts the value of FromKey to Type and appends it to the record as ToKey.",
+                      "type": "object",
+                      "required": [
+                        "fromKey",
+                        "toKey",
+                        "type"
+                      ],
+                      "properties": {
+                        "fromKey": {
+                          "description": "Key whose value is converted.",
+                          "type": "string",
+                          "pattern": "^\\S+$"
+                        },
+                        "toKey": {
+                          "description": "Key the converted value is appended under.",
+                          "type": "string",
+                          "pattern": "^\\S+$"
+                        },
+                        "type": {
+                          "description": "Data type the value is converted to.",
+                          "type": "string",
+                          "enum": [
+                            "int",
+                            "uint",
+                            "float",
+                            "string"
+                          ]
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "additionalProperties": false,
+                "x-kubernetes-validations": [
+                  {
+                    "rule": "has(self.intKeys) || has(self.uintKeys) || has(self.floatKeys) || has(self.strKeys)",
+                    "message": "set at least one of intKeys, uintKeys, floatKeys and strKeys"
+                  }
+                ]
               },
               "wasm": {
                 "description": "Wasm defines a Wasm configuration.",
@@ -949,7 +1247,7 @@
           "type": "string"
         },
         "ordinal": {
-          "description": "An ordinal to influence filter ordering",
+          "description": "An ordinal to influence filter ordering. ClusterFilters are ordered within their group, the ones that run before the namespaced Filters and the ones that run after them",
           "type": "integer",
           "format": "int32"
         }

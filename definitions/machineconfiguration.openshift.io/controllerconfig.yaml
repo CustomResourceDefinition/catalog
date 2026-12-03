@@ -128,16 +128,8 @@ spec:
                                   privateZoneIAMRole contains the ARN of an IAM role that should be assumed when performing
                                   operations on the cluster's private hosted zone specified in the cluster DNS config.
                                   When left empty, no role should be assumed.
-
-                                  The ARN must follow the format: arn:<partition>:iam::<account-id>:role/<role-name>, where:
-                                  <partition> is the AWS partition (aws, aws-cn, aws-us-gov, or aws-eusc),
-                                  <account-id> is a 12-digit numeric identifier for the AWS account,
-                                  <role-name> is the IAM role name.
+                                pattern: ^arn:(aws|aws-cn|aws-us-gov):iam::[0-9]{12}:role\/.*$
                                 type: string
-                                x-kubernetes-validations:
-                                - message: 'privateZoneIAMRole must be a valid AWS
-                                    IAM role ARN in the format: arn:<partition>:iam::<account-id>:role/<role-name>'
-                                  rule: matches(self, '^arn:(aws|aws-cn|aws-us-gov|aws-eusc):iam::[0-9]{12}:role/.*$')
                             type: object
                           type:
                             description: |-
@@ -519,7 +511,7 @@ spec:
                                   overridden. The CCCMO reads in the IBMCloudPlatformSpec and validates each
                                   endpoint is resolvable. Once validated, the cloud config and IBMCloudPlatformStatus
                                   are updated to reflect the same custom endpoints.
-                                  A maximum of 15 service endpoints overrides are supported.
+                                  A maximum of 13 service endpoints overrides are supported.
                                 items:
                                   description: |-
                                     IBMCloudServiceEndpoint stores the configuration of a custom url to
@@ -528,7 +520,7 @@ spec:
                                     name:
                                       description: |-
                                         name is the name of the IBM Cloud service.
-                                        Possible values are: CIS, COS, COSConfig, DNSServices, GlobalCatalog, GlobalSearch, GlobalTagging, HyperProtect, IAM, KeyProtect, ResourceController, ResourceManager, VPC, TransitGateway, or PowerVS.
+                                        Possible values are: CIS, COS, COSConfig, DNSServices, GlobalCatalog, GlobalSearch, GlobalTagging, HyperProtect, IAM, KeyProtect, ResourceController, ResourceManager, or VPC.
                                         For example, the IBM Cloud Private IAM service could be configured with the
                                         service `name` of `IAM` and `url` of `https://private.iam.cloud.ibm.com`
                                         Whereas the IBM Cloud Private VPC service for US South (Dallas) could be configured
@@ -547,8 +539,6 @@ spec:
                                       - ResourceController
                                       - ResourceManager
                                       - VPC
-                                      - TransitGateway
-                                      - PowerVS
                                       type: string
                                     url:
                                       description: |-
@@ -570,7 +560,7 @@ spec:
                                   - name
                                   - url
                                   type: object
-                                maxItems: 15
+                                maxItems: 13
                                 type: array
                                 x-kubernetes-list-map-keys:
                                 - name
@@ -855,17 +845,6 @@ spec:
                                 x-kubernetes-list-type: atomic
                                 x-kubernetes-validations:
                                 - rule: self.all(x, self.exists_one(y, x == y))
-                              maxAllowedAddressPairs:
-                                description: |-
-                                  maxAllowedAddressPairs is the maximum number of allowed address pairs
-                                  configured in Neutron. When set, the value must be between 1 and 2,147,483,647
-                                  inclusive. When omitted, it means there is no opinion and the platform will
-                                  choose a reasonable default which is subject to change. Currently, the default
-                                  value matches Neutron's default.
-                                format: int32
-                                maximum: 2147483647
-                                minimum: 1
-                                type: integer
                             type: object
                             x-kubernetes-validations:
                             - message: apiServerInternalIPs list is required once
@@ -912,7 +891,6 @@ spec:
                                       - ResourceController
                                       - ResourceManager
                                       - VPC
-                                      - TransitGateway
                                       type: string
                                     url:
                                       description: |-
@@ -938,10 +916,9 @@ spec:
                               balancers, dynamic volume provisioning, machine creation and deletion, and
                               other integrations are enabled. If None, no infrastructure automation is
                               enabled. Allowed values are "AWS", "Azure", "BareMetal", "GCP", "Libvirt",
-                              "OpenStack", "VSphere", "oVirt", "IBMCloud", "KubeVirt", "EquinixMetal",
-                              "PowerVS", "AlibabaCloud", "Nutanix", "External", and "None". Individual
-                              components may not support all platforms, and must handle unrecognized
-                              platforms as None if they do not support that platform.
+                              "OpenStack", "VSphere", "oVirt", "KubeVirt", "EquinixMetal", "PowerVS",
+                              "AlibabaCloud", "Nutanix" and "None". Individual components may not support all platforms,
+                              and must handle unrecognized platforms as None if they do not support that platform.
                             enum:
                             - ""
                             - AWS
@@ -1087,7 +1064,7 @@ spec:
                                         networks:
                                           description: |-
                                             networks is the list of port group network names within this failure domain.
-                                            Up to 10 network adapters may be defined.
+                                            If feature gate VSphereMultiNetworks is enabled, up to 10 network adapters may be defined.
                                             10 is the maximum number of virtual network devices which may be attached to a VM as defined by:
                                             https://configmax.esp.vmware.com/guest?vmwareproduct=vSphere&release=vSphere%208.0&categories=1-0
                                             The available networks (port groups) can be listed using
@@ -1343,10 +1320,12 @@ spec:
                                 description: |-
                                   vcenters holds the connection details for services to communicate with vCenter.
                                   Up to 3 vCenters are supported.
-                                  After installation, you can add or change vCenters, or remove some of them, but you must keep
-                                  at least one and may not add and remove vCenters during the same update.  You may make modifications
-                                  to the existing vCenters that are defined in the vcenters list in order to match with any added or
-                                  modified failure domains.
+                                  Once the cluster has been installed, you are unable to change the current number of defined
+                                  vCenters except when 1.) the cluster has been upgraded from a version of OpenShift
+                                  where the vsphere platform spec was not present or 2.) in TechPreview you are able to add and
+                                  remove vCenters but may not remove all vCenters.  You may make modifications to the existing
+                                  vCenters that are defined in the vcenters list in order to match with any added or modified
+                                  failure domains.
                                 items:
                                   description: |-
                                     VSpherePlatformVCenterSpec stores the vCenter connection fields.
@@ -1442,11 +1421,8 @@ spec:
                           The default is 'HighlyAvailable', which represents the behavior operators have in a "normal" cluster.
                           The 'SingleReplica' mode will be used in single-node deployments
                           and the operators should not configure the operand for highly-available operation
-                          The 'DualReplica' mode is used in two-node deployments with fencing.
                           The 'External' mode indicates that the control plane is hosted externally to the cluster and that
                           its components are not visible within the cluster.
-                          The 'HighlyAvailableArbiter' mode indicates that the control plane will consist of 2 control-plane nodes
-                          that run conventional services and 1 smaller sized arbiter node that runs a bare minimum of services to maintain quorum.
                         enum:
                         - HighlyAvailable
                         - HighlyAvailableArbiter
@@ -1682,15 +1658,6 @@ spec:
                                   network resources. This controls whether AWS resources are created with
                                   IPv4-only, or dual-stack networking with IPv4 or IPv6 as the primary
                                   protocol family.
-
-                                  Valid values are:
-                                  * "IPv4" (default): Cloud platform resources use IPv4 addressing only.
-                                  * "DualStackIPv6Primary": Cloud platform resources use dual-stack networking with IPv6 as the primary protocol family.
-                                  * "DualStackIPv4Primary": Cloud platform resources use dual-stack networking with IPv4 as the primary protocol family.
-
-                                  When omitted, this field defaults to "IPv4".
-
-                                  This field is immutable and cannot be changed once set.
                                 enum:
                                 - IPv4
                                 - DualStackIPv6Primary
@@ -1902,7 +1869,6 @@ spec:
                                 - AzureChinaCloud
                                 - AzureGermanCloud
                                 - AzureStackCloud
-                                - AzureUSSecCloud
                                 type: string
                               ipFamily:
                                 default: IPv4
@@ -2382,28 +2348,6 @@ spec:
                                     be configured during installation
                                   rule: self.all(x, x in oldSelf) && oldSelf.all(x,
                                     x in self)
-                              universeDomain:
-                                description: |-
-                                  universeDomain is the GCP universe domain for the cluster, detected from
-                                  the installer credentials. Components with their own GCP credentials should
-                                  read the universe domain from those credentials, as they are the authoritative
-                                  source. This field is provided for components that do not have GCP credentials
-                                  and for general observability.
-
-                                  When omitted, standard public GCP (googleapis.com) is assumed.
-
-                                  universeDomain is an optional field that, when specified, must be non-empty and at most
-                                  253 characters. It must be a valid DNS subdomain: containing only lowercase alphanumeric
-                                  characters, '-' or '.', and starting and ending with an alphanumeric character.
-                                maxLength: 253
-                                minLength: 1
-                                type: string
-                                x-kubernetes-validations:
-                                - message: 'universeDomain must be a valid DNS subdomain:
-                                    contain no more than 253 characters, contain only
-                                    lowercase alphanumeric characters, ''-'' or ''.'',
-                                    and start and end with an alphanumeric character'
-                                  rule: '!format.dns1123Subdomain().validate(self).hasValue()'
                             type: object
                             x-kubernetes-validations:
                             - message: resourceLabels may only be configured during
@@ -2456,7 +2400,7 @@ spec:
                                     name:
                                       description: |-
                                         name is the name of the IBM Cloud service.
-                                        Possible values are: CIS, COS, COSConfig, DNSServices, GlobalCatalog, GlobalSearch, GlobalTagging, HyperProtect, IAM, KeyProtect, ResourceController, ResourceManager, VPC, TransitGateway, or PowerVS.
+                                        Possible values are: CIS, COS, COSConfig, DNSServices, GlobalCatalog, GlobalSearch, GlobalTagging, HyperProtect, IAM, KeyProtect, ResourceController, ResourceManager, or VPC.
                                         For example, the IBM Cloud Private IAM service could be configured with the
                                         service `name` of `IAM` and `url` of `https://private.iam.cloud.ibm.com`
                                         Whereas the IBM Cloud Private VPC service for US South (Dallas) could be configured
@@ -2475,8 +2419,6 @@ spec:
                                       - ResourceController
                                       - ResourceManager
                                       - VPC
-                                      - TransitGateway
-                                      - PowerVS
                                       type: string
                                     url:
                                       description: |-
@@ -2493,7 +2435,7 @@ spec:
                                   - name
                                   - url
                                   type: object
-                                maxItems: 15
+                                maxItems: 13
                                 type: array
                                 x-kubernetes-list-map-keys:
                                 - name
@@ -2938,7 +2880,6 @@ spec:
                                       - ResourceController
                                       - ResourceManager
                                       - VPC
-                                      - TransitGateway
                                       type: string
                                     url:
                                       description: |-
