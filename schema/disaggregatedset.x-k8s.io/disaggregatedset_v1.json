@@ -15601,6 +15601,66 @@
                     },
                     "additionalProperties": false
                   },
+                  "placementPolicy": {
+                    "description": "placementPolicy defines the topology placement of each group and, in\nsubGroup, of each subgroup. It replaces the\nleaderworkerset.sigs.k8s.io/exclusive-topology and\nleaderworkerset.sigs.k8s.io/subgroup-exclusive-topology annotations, and\nsetting a level in both with different values is rejected. Changing the\neffective placement creates a new revision.",
+                    "type": "object",
+                    "properties": {
+                      "subGroup": {
+                        "description": "subGroup defines the topology placement of each subgroup within a group.\nIt requires leaderWorkerTemplate.subGroupPolicy.",
+                        "type": "object",
+                        "properties": {
+                          "topology": {
+                            "description": "topology is the node label key that defines the topology domain of a\nsubgroup. Required when type is ExclusiveTopology.",
+                            "type": "string"
+                          },
+                          "type": {
+                            "description": "type selects the subgroup level placement guarantee. Defaults to None.",
+                            "type": "string",
+                            "default": "None",
+                            "enum": [
+                              "None",
+                              "ExclusiveTopology"
+                            ]
+                          }
+                        },
+                        "additionalProperties": false,
+                        "x-kubernetes-validations": [
+                          {
+                            "rule": "self.type != 'ExclusiveTopology' || (has(self.topology) \u0026\u0026 size(self.topology) \u003e 0)",
+                            "message": "topology is required when type is ExclusiveTopology"
+                          },
+                          {
+                            "rule": "self.type == 'ExclusiveTopology' || !has(self.topology) || size(self.topology) == 0",
+                            "message": "topology must be empty when type is None"
+                          }
+                        ]
+                      },
+                      "topology": {
+                        "description": "topology is the node label key that defines the topology domain of a\ngroup, for example a rack, a block or a zone. Required when type is\nExclusiveTopology.",
+                        "type": "string"
+                      },
+                      "type": {
+                        "description": "type selects the group level placement guarantee. Defaults to None.",
+                        "type": "string",
+                        "default": "None",
+                        "enum": [
+                          "None",
+                          "ExclusiveTopology"
+                        ]
+                      }
+                    },
+                    "additionalProperties": false,
+                    "x-kubernetes-validations": [
+                      {
+                        "rule": "self.type != 'ExclusiveTopology' || (has(self.topology) \u0026\u0026 size(self.topology) \u003e 0)",
+                        "message": "topology is required when type is ExclusiveTopology"
+                      },
+                      {
+                        "rule": "self.type == 'ExclusiveTopology' || !has(self.topology) || size(self.topology) == 0",
+                        "message": "topology must be empty when type is None"
+                      }
+                    ]
+                  },
                   "podTerminationPolicy": {
                     "description": "podTerminationPolicy determines the termination policy for pods in a group.\nSequential (default) keeps the sequential termination behavior: worker pods wait for the\nleader pod to be fully deleted before terminating.\nParallel terminates leader and worker pods concurrently when a group is deleted,\nrecreated, or when the LeaderWorkerSet is deleted.\nThis field is immutable.",
                     "type": "string",
@@ -15634,7 +15694,7 @@
                         "default": {},
                         "properties": {
                           "maxSurge": {
-                            "description": "maxSurge is the maximum number of replicas that can be scheduled above the original number of\nreplicas.\nValue can be an absolute number (ex: 5) or a percentage of total replicas at\nthe start of the update (ex: 10%).\nAbsolute number is calculated from percentage by rounding up.\nBy default, a value of 0 is used.\nExample: when this is set to 30%, the new replicas can be scaled up by 30%\nimmediately when the rolling update starts. Once old replicas have been deleted,\nnew replicas can be scaled up further, ensuring that total number of replicas running\nat any time during the update is at most 130% of original replicas.\nWhen rolling update completes, replicas will fall back to the original replicas.",
+                            "description": "maxSurge is the maximum number of replicas that can be scheduled above the original number of\nreplicas.\nValue can be an absolute number (ex: 5) or a percentage of desired spec.replicas (ex: 10%).\nAbsolute number is calculated from percentage by rounding up.\nBy default, a value of 0 is used.\nExample: when this is set to 30%, the new replicas can be scaled up by 30%\nimmediately when the rolling update starts. Once old replicas have been deleted,\nnew replicas can be scaled up further, ensuring that total number of replicas running\nat any time during the update is at most 130% of original replicas.\nWhen rolling update completes, replicas will fall back to the original replicas.",
                             "default": 0,
                             "anyOf": [
                               {
@@ -15647,7 +15707,7 @@
                             "x-kubernetes-int-or-string": true
                           },
                           "maxUnavailable": {
-                            "description": "maxUnavailable is the maximum number of replicas that can be unavailable during the update.\nValue can be an absolute number (ex: 5) or a percentage of total replicas at the start of update (ex: 10%).\nAbsolute number is calculated from percentage by rounding down.\nThis can not be 0 if MaxSurge is 0.\nBy default, a fixed value of 1 is used.\nExample: when this is set to 30%, the old replicas can be scaled down by 30%\nimmediately when the rolling update starts. Once new replicas are ready, old replicas\ncan be scaled down further, followed by scaling up the new replicas, ensuring\nthat at least 70% of original number of replicas are available at all times\nduring the update.",
+                            "description": "maxUnavailable is the maximum number of replicas that can be unavailable during the update.\nValue can be an absolute number (ex: 5) or a percentage of desired spec.replicas (ex: 10%).\nAbsolute number is calculated from percentage by rounding down.\nThis can not be 0 if MaxSurge is 0. If a percentage rounds down to 0 while\nMaxSurge also resolves to 0, a value of 1 is used.\nBy default, a fixed value of 1 is used.\nExample: when this is set to 30%, the old replicas can be scaled down by 30%\nimmediately when the rolling update starts. Once new replicas are ready, old replicas\ncan be scaled down further, followed by scaling up the new replicas, ensuring\nthat at least 70% of original number of replicas are available at all times\nduring the update.\nDuring a combined template update and scale-up (or a scale-up during an active\nrollout), the controller paces disruption against\nmax(0, min(baselineReplicas, spec.replicas) - maxUnavailable). Here\nbaselineReplicas is the non-surge replica count from before the rollout. For\nthis floor, a percentage maxUnavailable resolves against\nmin(baselineReplicas, spec.replicas). Pending additions do not consume the\ndisruption budget of existing groups, while Ready additions and surge groups\ngrant replacement credit. A superseding template update raises\nbaselineReplicas to the count of Ready groups (up to spec.replicas) to protect\nReady additions.",
                             "default": 1,
                             "anyOf": [
                               {
@@ -16124,18 +16184,76 @@
           ],
           "x-kubernetes-list-type": "map"
         },
+        "rolloutStrategy": {
+          "description": "RolloutStrategy controls progressive delivery across all roles and sub-roles.\nChanging it does not create a new revision.",
+          "type": "object",
+          "properties": {
+            "canary": {
+              "description": "Canary configures the new revision's requested share during a rollout.",
+              "type": "object",
+              "properties": {
+                "dimension": {
+                  "description": "Dimension defaults to Groups: divide each role/sub-role within each\nslice. Slices instead promotes whole slices in ascending slice-index order.\nDimensions cannot change while Percent is below 100.\nSlice-count changes are not supported during a partial Slices canary;\nfinish at 100 or remove Percent first.\nThis field has no effect when Percent is omitted or 100.",
+                  "type": "string",
+                  "enum": [
+                    "Groups",
+                    "Slices"
+                  ]
+                },
+                "percent": {
+                  "description": "Percent is the new revision's requested share, using Dimension\nas the unit. By default, split each role/sub-role's groups independently in\nevery slice. Omitted or 100 finishes the rollout, allows old history to be\ncleaned up, and accepts the new revision as the next canary's baseline.\nLowering the percentage after completion does not restore retired history;\nuse a Git revert for rollback after finalization.\nThe oldest revision with surviving groups is recorded as the baseline;\nthat choice survives controller restarts. A later template update replaces\nthe canary within its share while retaining the recorded baseline's share.\nDuring a partial canary Percent may increase, but decreases are rejected.\nStarting a partial canary from omitted/100 requires the current generation\nto be observed, no pending canary cleanup, and every role's existing replicas\nto be on the current revision. Unready groups or single-revision scaling\ndo not prevent starting a canary. Requesting finalization does not complete it.\nStart at 0 to hold the baseline before creating any canary groups.\nFor a durable rollback, restore the stable templates in Git. If they match\nthe surviving baseline, the rollout converges fully to it without a hold.\nRemove Percent in the same Git change to leave no canary hold.\nIt does not limit initial creation when there is no old revision.\nFor 1..99, the canary count rounds up and keeps at least one unit on each\nside. In groups mode, a role starting with one admitted group keeps the\nwhole slice on the baseline. If both sides already have groups, reducing\ndemand to one retains one group on each side instead of restarting the\ncanary. This one extra group consumes surge allowance; with zero surge,\nretention is a one-group exception. Admitted zero demand or finalization\nends retention.\nA peer resuming at one waits on the baseline without discarding existing\ncanary groups in other roles; further canary growth waits until it can split.\nIn slices mode the units are whole slices instead of groups.\nThis is not a traffic percentage.\nWhile held, Immediate admits demand changes in its configured direction;\nDeferred keeps the last admitted count for that direction. Accepted demand\nresizes both shares within readiness and availability budgets. Promotion\nand replacement of the canary templates continue even with Deferred.\nPercentage changes alone never recreate retired history.\nThe active role/sub-role layout must match the recorded baseline; an\nincompatible baseline blocks even if a younger revision is compatible.\nAn ambiguous initial choice or conflicting recorded baselines also blocks.\nExisting roles can scale to and from zero. Scaling the whole set to zero\nretains the marked baseline's LWS templates; scale-up restores the split.\nFinalizing at 100 or by removing the field retires that baseline and its\nrollback history. Keeping 100 does not automatically hold the next template\nupdate below 100%; set its starting percentage with the new templates.",
+                  "type": "integer",
+                  "format": "int32",
+                  "maximum": 100,
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": false
+            },
+            "maxConcurrentSlices": {
+              "description": "MaxConcurrentSlices limits how many slices can roll out in parallel.\nAccepts an integer \u003e= 1 or a percentage (\"1%\"..\"100%\") of spec.slices,\nrounded down with a minimum of 1. Omitted means unlimited, rolling all\nslices in parallel.",
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "x-kubernetes-int-or-string": true
+            }
+          },
+          "additionalProperties": false
+        },
         "scalingPolicy": {
-          "description": "ScalingPolicy controls scale-down during rolling updates. Omit it to\npreserve the default Deferred behavior.",
+          "description": "ScalingPolicy controls scale-up and scale-down during rolling updates.\nOmit it to use Deferred for both directions: readiness-paced growth and\ntarget reductions after old revisions drain.",
           "type": "object",
           "properties": {
             "scaleDownDuringRollout": {
-              "description": "ScaleDownDuringRollout controls demand-driven target replica reductions.\nDeferred waits until old revisions finish draining. Immediate considers\nreductions during the rollout, preferring safe old-revision drains.\nBoth policies allow scale-up and old-revision drains within rollout bounds.",
+              "description": "ScaleDownDuringRollout controls demand-driven target replica reductions.\nDeferred waits until old revisions finish draining. Immediate considers\nreductions during the rollout, preferring safe old-revision drains.\nBoth policies allow scale-up and old-revision drains within rollout bounds.\nDeferred uses max(initial old replicas, effective desired) + maxSurge as\nthe surge ceiling. External roles retain at least the target's current Spec\nas effective desired while old replicas of that role remain.\nImmediate uses desired + maxSurge as the surge ceiling and may shrink\ntarget replicas when old revisions must remain. Under both policies,\nreductions of roles still present preserve max(0, effective desired -\nmaxUnavailable) Ready replicas, or avoid worsening an existing shortfall.\nRenamed-role surplus recovery uses the same availability and scheduled-startup\nprotection as other target reductions. These safeguards may delay\nreductions: Immediate does not mean instant deletion.\nDuring a partial canary, Deferred queues demand decreases (including zero)\nuntil finalization or a switch to Immediate. The latest request wins.",
               "type": "string",
               "default": "Deferred",
               "enum": [
                 "Deferred",
                 "Immediate"
               ]
+            },
+            "scaleUpDuringRollout": {
+              "description": "ScaleUpDuringRollout controls target growth while old revisions remain.\nDeferred preserves readiness-paced growth, without waiting for the entire\nrollout to finish. Immediate also tops up target replicas to desired minus\nreplicas requested from all old revisions of the same role. Loading groups\ncount, so readiness loss alone does not trigger extra growth.\nOld-revision retirement checks are unchanged.\nRenamed-role replacement limits still apply.\nDuring a partial canary, Deferred instead queues demand increases until\nfinalization or a switch to Immediate. Percentage promotion still proceeds.",
+              "type": "string",
+              "default": "Deferred",
+              "enum": [
+                "Deferred",
+                "Immediate"
+              ]
+            },
+            "subRoleScaleDelaySeconds": {
+              "description": "SubRoleScaleDelaySeconds batches scale updates within a fixed window for LWS\npools with multiple sub-roles and at least one External scaler. Defaults to 2\nseconds (range 0 to 60); zero disables it. Scaling from zero and rollouts bypass\nthe delay. Controller restarts reset the window.",
+              "type": "integer",
+              "format": "int32",
+              "default": 2,
+              "maximum": 60,
+              "minimum": 0
             }
           },
           "additionalProperties": false
@@ -16161,8 +16279,50 @@
       "description": "status defines the observed state of DisaggregatedSet",
       "type": "object",
       "properties": {
+        "canary": {
+          "description": "Canary describes a partial canary with surviving history, or its pending\ncleanup at omitted/100. Finalization clears it only after old LWS objects\ndisappear. It is absent during initial creation without a baseline.",
+          "type": "object",
+          "required": [
+            "dimension",
+            "percent",
+            "settled",
+            "targetRevision"
+          ],
+          "properties": {
+            "baselineRevisions": {
+              "description": "BaselineRevisions lists the recorded baseline revision identifiers across\nslices. It is empty until the baseline markers have been observed. Different\nslices can retain different baselines; conflicting markers do not imply a\nsuccessful hold. Consult Settled and Conditions before treating it as ready.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "x-kubernetes-list-type": "set"
+            },
+            "dimension": {
+              "description": "Dimension is the unit of the requested percentage: Groups or Slices.",
+              "type": "string",
+              "enum": [
+                "Groups",
+                "Slices"
+              ]
+            },
+            "percent": {
+              "description": "Percent is the requested canary percentage observed by the controller,\nnot a measured traffic weight or a guarantee of the current replica split.",
+              "type": "integer",
+              "format": "int32"
+            },
+            "settled": {
+              "description": "Settled is true only when the controller reports CanaryHeld for the\nobserved generation and replica demand. It confirms replica readiness,\nnot application health. External scaler changes do not advance the parent\ngeneration; compare RoleStatuses.DesiredReplicas with the scaler targets.",
+              "type": "boolean"
+            },
+            "targetRevision": {
+              "description": "TargetRevision identifies the revision computed from the desired templates.",
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        },
         "conditions": {
-          "description": "conditions represent the current state of the DisaggregatedSet resource.\nEach condition has a unique type and reflects the status of a specific aspect of the resource.\n\nStandard condition types include:\n- \"Available\": the resource is fully functional\n- \"Progressing\": the resource is being created or updated\n\nThe status of each condition is one of True, False, or Unknown.",
+          "description": "conditions represent the current state of the DisaggregatedSet resource.\nEach condition has a unique type and reflects the status of a specific aspect of the resource.\n\nStandard condition types include:\n- \"Available\": the rollout is complete and every desired group is Ready\n- \"Progressing\": the resource is being created or updated\nAvailable is False during a successful partial canary hold. Use\nMinimumReplicasAvailable for the serving-capacity floor and application\nhealth checks for service health, not Available alone.\n\nThe status of each condition is one of True, False, or Unknown.",
           "type": "array",
           "items": {
             "description": "Condition contains details for one aspect of the current state of this API Resource.",
@@ -16236,8 +16396,18 @@
               "name"
             ],
             "properties": {
+              "availableReplicas": {
+                "description": "AvailableReplicas counts the Ready replicas that can serve requests: those\nin a revision of a slice in which every role that revision requires has\nat least one Ready replica. A Ready Prefill cannot serve without a Ready\nDecode of the same revision and slice. It never exceeds ReadyReplicas.",
+                "type": "integer",
+                "format": "int32"
+              },
               "desiredReplicas": {
                 "description": "DesiredReplicas is the number of replicas the controller is driving this role\ntoward, totalled across slices: its replicas, or the target of its\nDisaggregatedSetRoleScaler when its scaling mode is External. A partitioned\nrole reports the sum of its sub-role targets. It is unset while any of those\ntargets is unknown, for example before the scaler exists, so it is never\nmistaken for a requested zero. The Available condition is judged against it.",
+                "type": "integer",
+                "format": "int32"
+              },
+              "minAvailableReplicas": {
+                "description": "MinAvailableReplicas is the availability floor of this role, totalled\nacross slices: in each slice, desiredReplicas minus its resolved\nmaxUnavailable, and never below zero. A partitioned role reports the sum\nof its sub-role floors. It is unset while any of those targets is unknown.\nThe MinimumReplicasAvailable condition is judged against it. During a\nDeferred rollout the controller may protect more Ready replicas than this.",
                 "type": "integer",
                 "format": "int32"
               },
@@ -16265,8 +16435,18 @@
                     "name"
                   ],
                   "properties": {
+                    "availableReplicas": {
+                      "description": "AvailableReplicas counts the Ready groups that can serve requests: those\nin a revision of a slice in which every role that revision requires has\nat least one Ready group. It never exceeds ReadyReplicas.",
+                      "type": "integer",
+                      "format": "int32"
+                    },
                     "desiredReplicas": {
                       "description": "DesiredReplicas is the number of replica groups the controller is driving\nthis sub-role toward, totalled across slices: its replicas, or the target of\nits DisaggregatedSetRoleScaler when its scaling mode is External. It is unset\nwhile that target is unknown.",
+                      "type": "integer",
+                      "format": "int32"
+                    },
+                    "minAvailableReplicas": {
+                      "description": "MinAvailableReplicas is the availability floor of this sub-role, totalled\nacross slices: in each slice, desiredReplicas minus its resolved\nmaxUnavailable, and never below zero. It is unset while desiredReplicas is\nunknown. The MinimumReplicasAvailable condition is judged against it.",
                       "type": "integer",
                       "format": "int32"
                     },
@@ -16309,6 +16489,20 @@
             "name"
           ],
           "x-kubernetes-list-type": "map"
+        },
+        "targetRevision": {
+          "description": "TargetRevision identifies the revision computed from the desired templates.",
+          "type": "string"
+        },
+        "updatedSlices": {
+          "description": "UpdatedSlices counts slices where every current role has a live target-revision\nworkload and no active old revision remains.",
+          "type": "integer",
+          "format": "int32"
+        },
+        "updatingSlices": {
+          "description": "UpdatingSlices counts slices currently mid-rollout.",
+          "type": "integer",
+          "format": "int32"
         }
       },
       "additionalProperties": false

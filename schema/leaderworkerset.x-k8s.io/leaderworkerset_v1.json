@@ -15504,6 +15504,66 @@
           },
           "additionalProperties": false
         },
+        "placementPolicy": {
+          "description": "placementPolicy defines the topology placement of each group and, in\nsubGroup, of each subgroup. It replaces the\nleaderworkerset.sigs.k8s.io/exclusive-topology and\nleaderworkerset.sigs.k8s.io/subgroup-exclusive-topology annotations, and\nsetting a level in both with different values is rejected. Changing the\neffective placement creates a new revision.",
+          "type": "object",
+          "properties": {
+            "subGroup": {
+              "description": "subGroup defines the topology placement of each subgroup within a group.\nIt requires leaderWorkerTemplate.subGroupPolicy.",
+              "type": "object",
+              "properties": {
+                "topology": {
+                  "description": "topology is the node label key that defines the topology domain of a\nsubgroup. Required when type is ExclusiveTopology.",
+                  "type": "string"
+                },
+                "type": {
+                  "description": "type selects the subgroup level placement guarantee. Defaults to None.",
+                  "type": "string",
+                  "default": "None",
+                  "enum": [
+                    "None",
+                    "ExclusiveTopology"
+                  ]
+                }
+              },
+              "additionalProperties": false,
+              "x-kubernetes-validations": [
+                {
+                  "rule": "self.type != 'ExclusiveTopology' || (has(self.topology) \u0026\u0026 size(self.topology) \u003e 0)",
+                  "message": "topology is required when type is ExclusiveTopology"
+                },
+                {
+                  "rule": "self.type == 'ExclusiveTopology' || !has(self.topology) || size(self.topology) == 0",
+                  "message": "topology must be empty when type is None"
+                }
+              ]
+            },
+            "topology": {
+              "description": "topology is the node label key that defines the topology domain of a\ngroup, for example a rack, a block or a zone. Required when type is\nExclusiveTopology.",
+              "type": "string"
+            },
+            "type": {
+              "description": "type selects the group level placement guarantee. Defaults to None.",
+              "type": "string",
+              "default": "None",
+              "enum": [
+                "None",
+                "ExclusiveTopology"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "x-kubernetes-validations": [
+            {
+              "rule": "self.type != 'ExclusiveTopology' || (has(self.topology) \u0026\u0026 size(self.topology) \u003e 0)",
+              "message": "topology is required when type is ExclusiveTopology"
+            },
+            {
+              "rule": "self.type == 'ExclusiveTopology' || !has(self.topology) || size(self.topology) == 0",
+              "message": "topology must be empty when type is None"
+            }
+          ]
+        },
         "podTerminationPolicy": {
           "description": "podTerminationPolicy determines the termination policy for pods in a group.\nSequential (default) keeps the sequential termination behavior: worker pods wait for the\nleader pod to be fully deleted before terminating.\nParallel terminates leader and worker pods concurrently when a group is deleted,\nrecreated, or when the LeaderWorkerSet is deleted.\nThis field is immutable.",
           "type": "string",
@@ -15537,7 +15597,7 @@
               "default": {},
               "properties": {
                 "maxSurge": {
-                  "description": "maxSurge is the maximum number of replicas that can be scheduled above the original number of\nreplicas.\nValue can be an absolute number (ex: 5) or a percentage of total replicas at\nthe start of the update (ex: 10%).\nAbsolute number is calculated from percentage by rounding up.\nBy default, a value of 0 is used.\nExample: when this is set to 30%, the new replicas can be scaled up by 30%\nimmediately when the rolling update starts. Once old replicas have been deleted,\nnew replicas can be scaled up further, ensuring that total number of replicas running\nat any time during the update is at most 130% of original replicas.\nWhen rolling update completes, replicas will fall back to the original replicas.",
+                  "description": "maxSurge is the maximum number of replicas that can be scheduled above the original number of\nreplicas.\nValue can be an absolute number (ex: 5) or a percentage of desired spec.replicas (ex: 10%).\nAbsolute number is calculated from percentage by rounding up.\nBy default, a value of 0 is used.\nExample: when this is set to 30%, the new replicas can be scaled up by 30%\nimmediately when the rolling update starts. Once old replicas have been deleted,\nnew replicas can be scaled up further, ensuring that total number of replicas running\nat any time during the update is at most 130% of original replicas.\nWhen rolling update completes, replicas will fall back to the original replicas.",
                   "default": 0,
                   "anyOf": [
                     {
@@ -15550,7 +15610,7 @@
                   "x-kubernetes-int-or-string": true
                 },
                 "maxUnavailable": {
-                  "description": "maxUnavailable is the maximum number of replicas that can be unavailable during the update.\nValue can be an absolute number (ex: 5) or a percentage of total replicas at the start of update (ex: 10%).\nAbsolute number is calculated from percentage by rounding down.\nThis can not be 0 if MaxSurge is 0.\nBy default, a fixed value of 1 is used.\nExample: when this is set to 30%, the old replicas can be scaled down by 30%\nimmediately when the rolling update starts. Once new replicas are ready, old replicas\ncan be scaled down further, followed by scaling up the new replicas, ensuring\nthat at least 70% of original number of replicas are available at all times\nduring the update.",
+                  "description": "maxUnavailable is the maximum number of replicas that can be unavailable during the update.\nValue can be an absolute number (ex: 5) or a percentage of desired spec.replicas (ex: 10%).\nAbsolute number is calculated from percentage by rounding down.\nThis can not be 0 if MaxSurge is 0. If a percentage rounds down to 0 while\nMaxSurge also resolves to 0, a value of 1 is used.\nBy default, a fixed value of 1 is used.\nExample: when this is set to 30%, the old replicas can be scaled down by 30%\nimmediately when the rolling update starts. Once new replicas are ready, old replicas\ncan be scaled down further, followed by scaling up the new replicas, ensuring\nthat at least 70% of original number of replicas are available at all times\nduring the update.\nDuring a combined template update and scale-up (or a scale-up during an active\nrollout), the controller paces disruption against\nmax(0, min(baselineReplicas, spec.replicas) - maxUnavailable). Here\nbaselineReplicas is the non-surge replica count from before the rollout. For\nthis floor, a percentage maxUnavailable resolves against\nmin(baselineReplicas, spec.replicas). Pending additions do not consume the\ndisruption budget of existing groups, while Ready additions and surge groups\ngrant replacement credit. A superseding template update raises\nbaselineReplicas to the count of Ready groups (up to spec.replicas) to protect\nReady additions.",
                   "default": 1,
                   "anyOf": [
                     {

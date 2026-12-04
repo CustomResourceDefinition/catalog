@@ -519,8 +519,8 @@ spec:
                                   * An existing PVC (PersistentVolumeClaim)
                                   If the provisioner or an external controller can support the specified data source,
                                   it will create a new volume based on the contents of the specified data source.
-                                  dataSource contents will be copied to dataSourceRef, and dataSourceRef contents will be
-                                  copied to dataSource when dataSourceRef.namespace is not specified.
+                                  When the AnyVolumeDataSource feature gate is enabled, dataSource contents will be copied to dataSourceRef,
+                                  and dataSourceRef contents will be copied to dataSource when dataSourceRef.namespace is not specified.
                                   If the namespace is specified, then dataSourceRef will not be copied to dataSource.
                                 properties:
                                   apiGroup:
@@ -565,6 +565,7 @@ spec:
                                     specified.
                                   * While dataSource only allows local objects, dataSourceRef allows objects
                                     in any namespaces.
+                                  (Beta) Using this field requires the AnyVolumeDataSource feature gate to be enabled.
                                   (Alpha) Using the namespace field of dataSourceRef requires the CrossNamespaceVolumeDataSource feature gate to be enabled.
                                 properties:
                                   apiGroup:
@@ -858,59 +859,6 @@ spec:
                                   currentVolumeAttributesClassName is the current name of the VolumeAttributesClass the PVC is using.
                                   When unset, there is no VolumeAttributeClass applied to this PersistentVolumeClaim
                                 type: string
-                              healthStatus:
-                                description: |-
-                                  healthStatus contains the latest controller-reported health information
-                                  for the volume bound to this claim.
-                                properties:
-                                  healthConditions:
-                                    description: |-
-                                      conditions is the set of adverse conditions reported by
-                                      the CSI controller plugin. An empty list means no adverse condition.
-                                      At most 16 conditions may be reported.
-                                    items:
-                                      description: VolumeHealthCondition represents
-                                        an adverse health condition reported for a
-                                        volume.
-                                      properties:
-                                        message:
-                                          description: |-
-                                            message is a human-readable description.
-                                            Maximum permitted length of a message is 1024 bytes.
-                                          type: string
-                                        reason:
-                                          description: |-
-                                            reason is a brief CamelCase machine-parseable reason.
-                                            Together with status it forms the unique identity of a condition entry.
-                                            Maximum permitted length of a reason is 256 bytes.
-                                          type: string
-                                        status:
-                                          description: |-
-                                            status is the machine-parseable health category.
-                                            Possible values:
-                                            - "Inaccessible": the volume cannot be accessed.
-                                            - "DataLoss": data loss has been detected on the volume.
-                                            - "Degraded": the volume is functioning with reduced capability.
-                                          enum:
-                                          - DataLoss
-                                          - Degraded
-                                          - Inaccessible
-                                          type: string
-                                      required:
-                                      - reason
-                                      - status
-                                      type: object
-                                    type: array
-                                    x-kubernetes-list-map-keys:
-                                    - status
-                                    - reason
-                                    x-kubernetes-list-type: map
-                                  lastTransitionTime:
-                                    description: lastTransitionTime is when the current
-                                      set of conditions first appeared.
-                                    format: date-time
-                                    type: string
-                                type: object
                               modifyVolumeStatus:
                                 description: |-
                                   ModifyVolumeStatus represents the status object of ControllerModifyVolume operation.
@@ -2459,12 +2407,6 @@ spec:
                           nvmExpressSubsystem is optional.
                           When omitted, this means no opinion and the platform is left to choose a reasonable default,
                           which is subject to change over time. The current default is enabled.
-                          When enabled, if /sys/class/nvme-subsystem/ is missing or inaccessible, node-exporter
-                          reports node_scrape_collector_success{collector="nvmesubsystem"} as 0.
-                          This is intentional and helps detect missing drivers or configuration problems.
-                          If no nodes in the cluster require NVMe subsystem monitoring, set
-                          nvmExpressSubsystem.collectionPolicy to DoNotCollect to disable this collector cluster-wide.
-                          This setting does not support per-node configuration.
                         properties:
                           collectionPolicy:
                             description: |-
@@ -3250,12 +3192,10 @@ spec:
                           type: string
                         staticConfigs:
                           description: |-
-                            staticConfigs is a list of statically configured Alertmanager endpoints.
-                            Each entry must be a valid hostname, IPv4 address, or IPv6 address (in brackets),
-                            optionally followed by a colon and a port number (1-65535).
-                            When the port is omitted, Prometheus uses the default port for the configured scheme
-                            (80 for HTTP, 443 for HTTPS).
-                            Examples: "alertmanager.example.com", "alertmanager.example.com:9093", "192.168.1.100:9093", "[::1]:9093"
+                            staticConfigs is a list of statically configured Alertmanager endpoints in the form
+                            of `<host>:<port>`. Each entry must be a valid hostname, IPv4 address, or IPv6 address
+                            (in brackets) followed by a colon and a valid port number (1-65535).
+                            Examples: "alertmanager.example.com:9093", "192.168.1.100:9093", "[::1]:9093"
                             At least one endpoint must be specified (minimum 1, maximum 10 endpoints).
                             Each entry must be unique and non-empty (empty string is invalid).
                           items:
@@ -3263,27 +3203,27 @@ spec:
                             minLength: 1
                             type: string
                             x-kubernetes-validations:
-                            - message: must be a valid host or host:port where host
-                                is a DNS name, IPv4, or IPv6 address (in brackets),
-                                and port (if specified) is 1-65535
+                            - message: must be a valid 'host:port' where host is a
+                                DNS name, IPv4, or IPv6 address (in brackets), and
+                                port is 1-65535
                               rule: isURL('http://' + self) && size(url('http://'
-                                + self).getHostname()) > 0 && (size(url('http://'
-                                + self).getPort()) == 0 || (int(url('http://' + self).getPort())
-                                >= 1 && int(url('http://' + self).getPort()) <= 65535))
+                                + self).getHostname()) > 0 && size(url('http://' +
+                                self).getPort()) > 0 && int(url('http://' + self).getPort())
+                                >= 1 && int(url('http://' + self).getPort()) <= 65535
                           maxItems: 10
                           minItems: 1
                           type: array
                           x-kubernetes-list-type: set
-                        timeoutMilliseconds:
+                        timeoutSeconds:
                           description: |-
-                            timeoutMilliseconds defines the timeout in milliseconds for requests to Alertmanager.
+                            timeoutSeconds defines the timeout in seconds for requests to Alertmanager.
                             When omitted, this means no opinion and the platform is left to choose a reasonable default, which is subject to change over time.
-                            Currently the default is 10000 milliseconds (10 seconds).
-                            Minimum value is 100 milliseconds.
-                            Maximum value is 600000 milliseconds (10 minutes).
+                            Currently the default is 10 seconds.
+                            Minimum value is 1 second.
+                            Maximum value is 600 seconds (10 minutes).
                           format: int32
-                          maximum: 600000
-                          minimum: 100
+                          maximum: 600
+                          minimum: 1
                           type: integer
                         tlsConfig:
                           description: |-
@@ -3436,57 +3376,6 @@ spec:
                     x-kubernetes-list-map-keys:
                     - name
                     x-kubernetes-list-type: map
-                  bodySizeEnforcement:
-                    description: |-
-                      bodySizeEnforcement configures the maximum size of the response body accepted from a scraped target.
-                      If a scraped target's body response is larger than the limit, the scrape will fail.
-                      This helps protect Prometheus from targets that return excessively large responses.
-                      When omitted, this means no opinion and the platform is left to choose a reasonable default,
-                      which is subject to change over time. The current default is to calculate the limit automatically
-                      based on cluster capacity.
-                      An existing prometheusK8s section in the ConfigMap takes precedence over this setting.
-                    properties:
-                      custom:
-                        description: |-
-                          custom defines a fixed scrape response size limit.
-                          Required when mode is Custom, and forbidden otherwise.
-                        properties:
-                          maxSizeBytes:
-                            description: |-
-                              maxSizeBytes defines the maximum size in bytes of the response body accepted from a scraped target.
-                              If a scraped target's body response is larger than the limit, the scrape will fail.
-                              This helps protect Prometheus from targets that return excessively large responses.
-                              The value is specified in bytes (e.g., 4194304 for 4MB, 1073741824 for 1GB).
-                              Minimum value is 1048576 (1MiB).
-                              Maximum value is 1073741824 (1GB).
-                              This field is required.
-                            format: int64
-                            maximum: 1073741824
-                            minimum: 1048576
-                            type: integer
-                        required:
-                        - maxSizeBytes
-                        type: object
-                      mode:
-                        description: |-
-                          mode selects how the scrape response size limit is determined.
-                          This field is required.
-                          Valid values are Automatic, Custom and None.
-                          When set to Automatic, the Cluster Monitoring Operator calculates an appropriate limit based on cluster pod capacity.
-                          When set to Custom, the limit is taken from the custom field.
-                          When set to None, no limit is configured.
-                        enum:
-                        - Automatic
-                        - Custom
-                        - None
-                        type: string
-                    required:
-                    - mode
-                    type: object
-                    x-kubernetes-validations:
-                    - message: custom is required when mode is Custom, and forbidden
-                        otherwise
-                      rule: 'self.mode == ''Custom'' ? has(self.custom) : !has(self.custom)'
                   collectionProfile:
                     description: |-
                       collectionProfile defines the metrics collection profile that Prometheus uses to collect
@@ -3501,6 +3390,20 @@ spec:
                     - Full
                     - Minimal
                     type: string
+                  enforcedBodySizeLimitBytes:
+                    description: |-
+                      enforcedBodySizeLimitBytes enforces a body size limit (in bytes) for Prometheus scraped metrics.
+                      If a scraped target's body response is larger than the limit, the scrape will fail.
+                      This helps protect Prometheus from targets that return excessively large responses.
+                      The value is specified in bytes (e.g., 4194304 for 4MB, 1073741824 for 1GB).
+                      When omitted, the Cluster Monitoring Operator automatically calculates an appropriate
+                      limit based on cluster capacity. Set an explicit value to override the automatic calculation.
+                      Minimum value is 10240 (10kB).
+                      Maximum value is 1073741824 (1GB).
+                    format: int64
+                    maximum: 1073741824
+                    minimum: 10240
+                    type: integer
                   externalLabels:
                     description: |-
                       externalLabels defines labels to be attached to time series and alerts
@@ -4410,7 +4313,7 @@ spec:
                           description: |-
                             url is the URL of the remote write endpoint.
                             Must be a valid URL with http or https scheme and a non-empty hostname.
-                            Query parameters are allowed. Fragments and user information (e.g. user:password@host) are not allowed.
+                            Query parameters, fragments, and user information (e.g. user:password@host) are not allowed.
                             Empty string is invalid. Must be between 1 and 2048 characters in length.
                           maxLength: 2048
                           minLength: 1
@@ -4424,11 +4327,14 @@ spec:
                           - message: must have a non-empty hostname
                             rule: '!isURL(self) || size(url(self).getHostname()) >
                               0'
+                          - message: query parameters are not allowed
+                            rule: '!isURL(self) || url(self).getQuery().size() ==
+                              0'
                           - message: fragments are not allowed
                             rule: '!self.matches(''.*#.*'')'
                           - message: user information (e.g. user:password@host) is
                               not allowed
-                            rule: '!self.matches(''^[^:]+://[^/?#]*@'')'
+                            rule: '!self.matches(''.*@.*'')'
                         writeRelabelConfigs:
                           description: |-
                             writeRelabelConfigs is a list of relabeling rules to apply before sending data to the remote endpoint.
@@ -4663,8 +4569,8 @@ spec:
                                   Must be a valid RE2 regular expression (https://github.com/google/re2/wiki/Syntax).
                                   When omitted, this means no opinion and the platform is left to choose a reasonable default, which is subject to change over time.
                                   The default value is "(.*)" to match everything.
-                                  Must be between 1 and 8192 characters in length when specified.
-                                maxLength: 8192
+                                  Must be between 1 and 1000 characters in length when specified.
+                                maxLength: 1000
                                 minLength: 1
                                 type: string
                               separator:
@@ -4686,10 +4592,7 @@ spec:
                                   When omitted, the rule operates without extracting source labels (useful for actions like labelmap).
                                   Minimum of 1 and maximum of 10 source labels can be specified, each between 1 and 128 characters.
                                   Each entry must be unique.
-                                  Labels beginning with "__" (two underscores) are Prometheus internal/meta labels
-                                  (e.g., __name__, __address__) and are valid in sourceLabels because relabeling reads
-                                  from them before they are stripped. Using __name__ in sourceLabels is the standard way
-                                  to filter metrics by name in writeRelabelConfigs.
+                                  Label names beginning with "__" (two underscores) are reserved for internal Prometheus use and are not allowed.
                                   Label names SHOULD start with a letter (a-z, A-Z) or underscore (_), followed by zero or more letters, digits (0-9), or underscores for best compatibility.
                                   While Prometheus supports UTF-8 characters in label names (since v3.0.0), using the recommended character set
                                   ensures better compatibility with the wider ecosystem (tooling, third-party instrumentation, etc.).
@@ -4697,6 +4600,11 @@ spec:
                                   maxLength: 128
                                   minLength: 1
                                   type: string
+                                  x-kubernetes-validations:
+                                  - message: label names beginning with '__' (two
+                                      underscores) are reserved for internal Prometheus
+                                      use and are not allowed
+                                    rule: '!self.startsWith(''__'')'
                                 maxItems: 10
                                 minItems: 1
                                 type: array
@@ -5139,8 +5047,8 @@ spec:
                               * An existing PVC (PersistentVolumeClaim)
                               If the provisioner or an external controller can support the specified data source,
                               it will create a new volume based on the contents of the specified data source.
-                              dataSource contents will be copied to dataSourceRef, and dataSourceRef contents will be
-                              copied to dataSource when dataSourceRef.namespace is not specified.
+                              When the AnyVolumeDataSource feature gate is enabled, dataSource contents will be copied to dataSourceRef,
+                              and dataSourceRef contents will be copied to dataSource when dataSourceRef.namespace is not specified.
                               If the namespace is specified, then dataSourceRef will not be copied to dataSource.
                             properties:
                               apiGroup:
@@ -5183,6 +5091,7 @@ spec:
                                 specified.
                               * While dataSource only allows local objects, dataSourceRef allows objects
                                 in any namespaces.
+                              (Beta) Using this field requires the AnyVolumeDataSource feature gate to be enabled.
                               (Alpha) Using the namespace field of dataSourceRef requires the CrossNamespaceVolumeDataSource feature gate to be enabled.
                             properties:
                               apiGroup:
@@ -5465,58 +5374,6 @@ spec:
                               currentVolumeAttributesClassName is the current name of the VolumeAttributesClass the PVC is using.
                               When unset, there is no VolumeAttributeClass applied to this PersistentVolumeClaim
                             type: string
-                          healthStatus:
-                            description: |-
-                              healthStatus contains the latest controller-reported health information
-                              for the volume bound to this claim.
-                            properties:
-                              healthConditions:
-                                description: |-
-                                  conditions is the set of adverse conditions reported by
-                                  the CSI controller plugin. An empty list means no adverse condition.
-                                  At most 16 conditions may be reported.
-                                items:
-                                  description: VolumeHealthCondition represents an
-                                    adverse health condition reported for a volume.
-                                  properties:
-                                    message:
-                                      description: |-
-                                        message is a human-readable description.
-                                        Maximum permitted length of a message is 1024 bytes.
-                                      type: string
-                                    reason:
-                                      description: |-
-                                        reason is a brief CamelCase machine-parseable reason.
-                                        Together with status it forms the unique identity of a condition entry.
-                                        Maximum permitted length of a reason is 256 bytes.
-                                      type: string
-                                    status:
-                                      description: |-
-                                        status is the machine-parseable health category.
-                                        Possible values:
-                                        - "Inaccessible": the volume cannot be accessed.
-                                        - "DataLoss": data loss has been detected on the volume.
-                                        - "Degraded": the volume is functioning with reduced capability.
-                                      enum:
-                                      - DataLoss
-                                      - Degraded
-                                      - Inaccessible
-                                      type: string
-                                  required:
-                                  - reason
-                                  - status
-                                  type: object
-                                type: array
-                                x-kubernetes-list-map-keys:
-                                - status
-                                - reason
-                                x-kubernetes-list-type: map
-                              lastTransitionTime:
-                                description: lastTransitionTime is when the current
-                                  set of conditions first appeared.
-                                format: date-time
-                                type: string
-                            type: object
                           modifyVolumeStatus:
                             description: |-
                               ModifyVolumeStatus represents the status object of ControllerModifyVolume operation.
