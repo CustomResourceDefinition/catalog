@@ -2,14 +2,14 @@ apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
   annotations:
-    controller-gen.kubebuilder.io/version: v0.21.0
+    controller-gen.kubebuilder.io/version: v0.23.0
     helm.sh/resource-policy: keep
   labels:
     app.kubernetes.io/instance: 'release'
     app.kubernetes.io/managed-by: 'Helm'
     app.kubernetes.io/name: 'eck-operator-crds'
-    app.kubernetes.io/version: '3.5.0'
-    helm.sh/chart: 'eck-operator-crds-3.5.0'
+    app.kubernetes.io/version: '3.6.0'
+    helm.sh/chart: 'eck-operator-crds-3.6.0'
   name: elasticsearches.elasticsearch.k8s.elastic.co
 spec:
   group: elasticsearch.k8s.elastic.co
@@ -88,6 +88,16 @@ spec:
                           type: string
                       type: object
                     type: array
+                  pki:
+                    description: PKI configures the ECK-managed PKI realm.
+                    properties:
+                      enabled:
+                        description: |-
+                          Enabled specifies whether to configure the ECK-managed PKI realm, which components with
+                          elasticsearchRef.authenticationMode: PKI use to authenticate with their TLS client certificate.
+                          Requires Elasticsearch 9.6.0+ and spec.http.tls.client.authentication.
+                        type: boolean
+                    type: object
                   roles:
                     description: Roles to propagate to the Elasticsearch cluster.
                     items:
@@ -619,8 +629,12 @@ spec:
                     type: object
                 type: object
               nodeSets:
-                description: NodeSets allow specifying groups of Elasticsearch nodes
-                  sharing the same configuration and Pod templates.
+                description: |-
+                  NodeSets allow specifying groups of Elasticsearch nodes sharing the same configuration and Pod templates.
+                  The list is keyed by nodeSet name so that Server-Side Apply tracks field ownership per nodeSet
+                  and per field. Without this the list would default to atomic, and any write by the operator
+                  (for example the autoscaling controller updating a node count) would claim ownership of the
+                  whole nodeSets tree, conflicting with tools such as Helm that manage the rest of the spec.
                 items:
                   description: NodeSet is the specification for a group of Elasticsearch
                     nodes sharing the same configuration and a Pod template.
@@ -648,12 +662,9 @@ spec:
                       type: object
                       x-kubernetes-preserve-unknown-fields: true
                     resources:
-                      description: Resources specifies the resource requests and limits
-                        (CPU and Memory only) for the Elasticsearch nodes in this
-                        NodeSet. When set, these override the resource requests and
-                        limits set in the PodTemplate for the primary Elasticsearch
-                        container. To set the resources for other containers, use
-                        the PodTemplate.Spec.Containers[].Resources field.
+                      description: |-
+                        Resources specifies the resource requests and limits (CPU and Memory only) for the Elasticsearch nodes in this NodeSet. When set, these override the resource requests and limits set in the PodTemplate for the primary Elasticsearch container. To set the resources for other containers, use the PodTemplate.Spec.Containers[].Resources field.
+                        It also carries the storage request applied to this NodeSet's data volume claim.
                       properties:
                         limits:
                           description: Limits is the shorthand for the main container's
@@ -719,6 +730,22 @@ spec:
                               pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
                               x-kubernetes-int-or-string: true
                           type: object
+                        storage:
+                          anyOf:
+                          - type: integer
+                          - type: string
+                          description: |-
+                            Storage overrides the storage request of this NodeSet's data volume claim: the claim named
+                            "elasticsearch-data" if present, otherwise the single claim when exactly one is declared. A
+                            nil value means "do not override", so any storage request already set in
+                            VolumeClaimTemplates is passed through unchanged. A non-nil value wins over the claim's own
+                            request.
+
+                            This is the field the autoscaling controller writes. Keeping it out of VolumeClaimTemplates
+                            leaves that list, and therefore the storage class and access modes, owned solely by whoever
+                            declares it.
+                          pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                          x-kubernetes-int-or-string: true
                       type: object
                     volumeClaimTemplates:
                       description: |-
@@ -786,8 +813,8 @@ spec:
                                   * An existing PVC (PersistentVolumeClaim)
                                   If the provisioner or an external controller can support the specified data source,
                                   it will create a new volume based on the contents of the specified data source.
-                                  When the AnyVolumeDataSource feature gate is enabled, dataSource contents will be copied to dataSourceRef,
-                                  and dataSourceRef contents will be copied to dataSource when dataSourceRef.namespace is not specified.
+                                  dataSource contents will be copied to dataSourceRef, and dataSourceRef contents will be
+                                  copied to dataSource when dataSourceRef.namespace is not specified.
                                   If the namespace is specified, then dataSourceRef will not be copied to dataSource.
                                 properties:
                                   apiGroup:
@@ -832,7 +859,6 @@ spec:
                                     specified.
                                   * While dataSource only allows local objects, dataSourceRef allows objects
                                     in any namespaces.
-                                  (Beta) Using this field requires the AnyVolumeDataSource feature gate to be enabled.
                                   (Alpha) Using the namespace field of dataSourceRef requires the CrossNamespaceVolumeDataSource feature gate to be enabled.
                                 properties:
                                   apiGroup:
@@ -994,6 +1020,9 @@ spec:
                   type: object
                 minItems: 1
                 type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
               podDisruptionBudget:
                 description: |-
                   PodDisruptionBudget provides access to the default Pod disruption budget(s) for the Elasticsearch cluster.
@@ -1039,7 +1068,7 @@ spec:
                         - type: integer
                         - type: string
                         description: |-
-                          An eviction is allowed if at most "maxUnavailable" pods selected by
+                          maxUnavailable indicates that an eviction is allowed if at most "maxUnavailable" pods selected by
                           "selector" are unavailable after the eviction, i.e. even in absence of
                           the evicted pod. For example, one can prevent all voluntary evictions
                           by specifying 0. This is a mutually exclusive setting with "minAvailable".
@@ -1049,14 +1078,14 @@ spec:
                         - type: integer
                         - type: string
                         description: |-
-                          An eviction is allowed if at least "minAvailable" pods selected by
+                          minAvailable indicates that an eviction is allowed if at least "minAvailable" pods selected by
                           "selector" will still be available after the eviction, i.e. even in the
                           absence of the evicted pod.  So for example you can prevent all voluntary
                           evictions by specifying "100%".
                         x-kubernetes-int-or-string: true
                       selector:
                         description: |-
-                          Label query over pods whose evictions are managed by the disruption
+                          selector is a label query over pods whose evictions are managed by the disruption
                           budget.
                           A null selector will match no pods, while an empty ({}) selector will select
                           all pods within the namespace.
@@ -1106,7 +1135,7 @@ spec:
                         x-kubernetes-map-type: atomic
                       unhealthyPodEvictionPolicy:
                         description: |-
-                          UnhealthyPodEvictionPolicy defines the criteria for when unhealthy pods
+                          unhealthyPodEvictionPolicy defines the criteria for when unhealthy pods
                           should be considered for eviction. Current implementation considers healthy pods,
                           as pods that have status.conditions item with type="Ready",status="True".
 
@@ -2035,6 +2064,7 @@ spec:
                           trusted authorities in PEM format. The certificates need to be in a file called `ca.crt`.
                         properties:
                           configMapName:
+                            description: ConfigMapName is the name of the config map.
                             type: string
                         type: object
                       otherNameSuffix:
@@ -2117,8 +2147,15 @@ spec:
                 format: int32
                 type: integer
               conditions:
-                description: Conditions holds the current service state of an Elasticsearch
-                  cluster.
+                description: |-
+                  Conditions holds the current service state of an Elasticsearch cluster.
+                  ResourcesAwareManagement reports whether the operator could compute CPU, memory, and storage
+                  for the Elasticsearch Desired Nodes API. Present only for Elasticsearch 8.3 and later.
+                  True means resources were calculated and the operator will attempt to publish Desired Nodes when
+                  Elasticsearch is reachable. False means calculation failed for at least one NodeSet; the operator
+                  then attempts to clear Desired Nodes when Elasticsearch is reachable. The condition reflects
+                  resource calculation, not whether a Desired Nodes API call has already succeeded. The Elasticsearch
+                  resource is still reconciled.
                 items:
                   description: Condition represents the ECK resource's condition.
                   properties:
@@ -2848,8 +2885,8 @@ spec:
                                   * An existing PVC (PersistentVolumeClaim)
                                   If the provisioner or an external controller can support the specified data source,
                                   it will create a new volume based on the contents of the specified data source.
-                                  When the AnyVolumeDataSource feature gate is enabled, dataSource contents will be copied to dataSourceRef,
-                                  and dataSourceRef contents will be copied to dataSource when dataSourceRef.namespace is not specified.
+                                  dataSource contents will be copied to dataSourceRef, and dataSourceRef contents will be
+                                  copied to dataSource when dataSourceRef.namespace is not specified.
                                   If the namespace is specified, then dataSourceRef will not be copied to dataSource.
                                 properties:
                                   apiGroup:
@@ -2894,7 +2931,6 @@ spec:
                                     specified.
                                   * While dataSource only allows local objects, dataSourceRef allows objects
                                     in any namespaces.
-                                  (Beta) Using this field requires the AnyVolumeDataSource feature gate to be enabled.
                                   (Alpha) Using the namespace field of dataSourceRef requires the CrossNamespaceVolumeDataSource feature gate to be enabled.
                                 properties:
                                   apiGroup:
@@ -3074,7 +3110,7 @@ spec:
                         - type: integer
                         - type: string
                         description: |-
-                          An eviction is allowed if at most "maxUnavailable" pods selected by
+                          maxUnavailable indicates that an eviction is allowed if at most "maxUnavailable" pods selected by
                           "selector" are unavailable after the eviction, i.e. even in absence of
                           the evicted pod. For example, one can prevent all voluntary evictions
                           by specifying 0. This is a mutually exclusive setting with "minAvailable".
@@ -3084,14 +3120,14 @@ spec:
                         - type: integer
                         - type: string
                         description: |-
-                          An eviction is allowed if at least "minAvailable" pods selected by
+                          minAvailable indicates that an eviction is allowed if at least "minAvailable" pods selected by
                           "selector" will still be available after the eviction, i.e. even in the
                           absence of the evicted pod.  So for example you can prevent all voluntary
                           evictions by specifying "100%".
                         x-kubernetes-int-or-string: true
                       selector:
                         description: |-
-                          Label query over pods whose evictions are managed by the disruption
+                          selector is a label query over pods whose evictions are managed by the disruption
                           budget.
                           A null selector selects no pods.
                           An empty selector ({}) also selects no pods, which differs from standard behavior of selecting all pods.
@@ -3142,7 +3178,7 @@ spec:
                         x-kubernetes-map-type: atomic
                       unhealthyPodEvictionPolicy:
                         description: |-
-                          UnhealthyPodEvictionPolicy defines the criteria for when unhealthy pods
+                          unhealthyPodEvictionPolicy defines the criteria for when unhealthy pods
                           should be considered for eviction. Current implementation considers healthy pods,
                           as pods that have status.conditions item with type="Ready",status="True".
 

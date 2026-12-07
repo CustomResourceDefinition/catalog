@@ -1,0 +1,853 @@
+{
+  "description": "EXPERIMENTAL. ClickHouseBackup makes one backup of a ClickHouseInstallation.\nThe operator runs clickhouse-backup through SQL on each backup-enabled cluster (see ClickHouseInstallation spec.backup).\nThe API can change in a future release. See docs/backup.md.\n",
+  "type": "object",
+  "required": [
+    "spec"
+  ],
+  "properties": {
+    "apiVersion": {
+      "type": "string"
+    },
+    "kind": {
+      "type": "string"
+    },
+    "metadata": {
+      "type": "object"
+    },
+    "spec": {
+      "type": "object",
+      "properties": {
+        "activeDeadlineSeconds": {
+          "description": "Maximum run time in seconds on a cluster. After it, the backup fails. Default 24 hours.",
+          "type": "integer",
+          "format": "int64",
+          "maximum": 2147483647,
+          "minimum": 1
+        },
+        "backupName": {
+          "description": "Backup name. Empty generates a name from the resource name and the scheduled time.\nThe name must not end like a schedule backup name (-YYYYMMDDHHMMSS). Not allowed with scheduleRef.\n",
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9](\\.?[A-Za-z0-9_-])*\\.?$"
+        },
+        "clickHouseInstallation": {
+          "description": "Name of the target ClickHouseInstallation in the same namespace. Set this or scheduleRef, not both. Immutable.",
+          "type": "string",
+          "maxLength": 253,
+          "minLength": 1
+        },
+        "cluster": {
+          "description": "Cluster to back up. Empty backs up all backup-enabled clusters under one backup name. With scheduleRef, empty means all clusters of the schedule. Immutable.",
+          "type": "string",
+          "maxLength": 15,
+          "pattern": "^[a-zA-Z0-9-]{0,15}$"
+        },
+        "configOverrides": {
+          "description": "clickhouse-backup settings for this backup that replace the sidecar settings.\nEach item is KEY=VALUE, where KEY is the env var of the setting, e.g. S3_STORAGE_CLASS=STANDARD_IA. A leading --env= is removed.\nYou cannot override the settings that the operator sets: storage location, API and secrets. Not allowed with scheduleRef.\n",
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "string",
+            "pattern": "^(--env=)?[A-Z][A-Z0-9_]{0,63}=[A-Za-z0-9_.,:/@+=-]{1,256}$"
+          },
+          "nullable": true,
+          "x-kubernetes-list-type": "set"
+        },
+        "diffFromRemote": {
+          "description": "Existing backup to use as the base of an incremental backup (clickhouse-backup --diff-from-remote). Keep the base backup in storage while you keep this backup.",
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9](\\.?[A-Za-z0-9_-])*\\.?$"
+        },
+        "partitions": {
+          "description": "Partition IDs to back up (clickhouse-backup --partitions).",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,128}$"
+          },
+          "nullable": true
+        },
+        "replicaSelection": {
+          "description": "Which replicas to back up:\n- FirstPerShard (default): one replica per shard. This is enough for Replicated* tables.\n- AllReplicas: every replica. Use it for non-replicated tables.\nA shard is backed up when one of its replicas completes the backup.\nWith AllReplicas, each replica needs its own storage path and object disk path, e.g. with {replica}.\nThe operator aborts a backup or schedule whose replicas share a path (StoragePathConflict).\n",
+          "type": "string",
+          "enum": [
+            "FirstPerShard",
+            "AllReplicas"
+          ]
+        },
+        "scheduleRef": {
+          "description": "ClickHouseBackupSchedule in the same namespace to run once, now or at scheduledTime.\nThe backup copies the installation, clusters, options and backupNamePrefix from the schedule when it is validated.\nSchedule retention deletes this backup once it is older than the oldest backup the schedule keeps. Set this or clickHouseInstallation, not both. Immutable.\n",
+          "type": "object",
+          "required": [
+            "name"
+          ],
+          "properties": {
+            "name": {
+              "description": "Name of the ClickHouseBackupSchedule",
+              "type": "string",
+              "maxLength": 253,
+              "minLength": 1
+            }
+          },
+          "additionalProperties": false
+        },
+        "scheduledTime": {
+          "description": "Time when the backup starts, RFC 3339 with offset, e.g. 2026-10-20T02:00:00+02:00.\nEmpty starts the backup at creation. You can change it until the backup is validated.\n",
+          "type": "string",
+          "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]+)?(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$"
+        },
+        "schemaOnly": {
+          "description": "Back up only table and database definitions, no data.",
+          "x-kubernetes-preserve-unknown-fields": true
+        },
+        "skipTableEngines": {
+          "description": "Table engines to skip, e.g. Kafka (CLICKHOUSE_SKIP_TABLE_ENGINES).",
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_]{0,127}$"
+          },
+          "nullable": true
+        },
+        "skipTables": {
+          "description": "Patterns of tables to skip, one per item, e.g. db.tmp* or logs.* (CLICKHOUSE_SKIP_TABLES). System databases are always skipped. Joined with commas, at most 1024 characters.",
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "string",
+            "maxLength": 1024,
+            "pattern": "^[A-Za-z0-9_.*?][A-Za-z0-9_.*?-]*$"
+          },
+          "nullable": true
+        },
+        "startingDeadlineSeconds": {
+          "description": "Maximum delay in seconds after the scheduled time to start the backup.\nA cluster that does not start by then fails. The backup fails if it is not validated by then. Unset means no limit.\n",
+          "type": "integer",
+          "format": "int64",
+          "maximum": 2147483647,
+          "minimum": 0
+        },
+        "tables": {
+          "description": "clickhouse-backup --tables patterns, one per item, e.g. db.table or db.*. Joined with commas, at most 1024 characters. Empty backs up all tables.",
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "string",
+            "maxLength": 1024,
+            "pattern": "^[A-Za-z0-9_.*?][A-Za-z0-9_.*?-]*$"
+          },
+          "nullable": true
+        },
+        "taskID": {
+          "description": "Set a new value to rerun a finished backup. A new value is one that is not in status.taskID, taskIDsStarted or taskIDsCompleted.\n- Completed backup: makes a new backup with a new name and keeps the old one (status.previousBackupNames). If backupName is set, change it too.\n- Failed or aborted backup: runs again with the same name on the clusters where it did not complete.\nA new value during a run does nothing.\n",
+          "type": "string"
+        },
+        "timeouts": {
+          "description": "Wait limits for the clickhouse-backup commands of this backup. All fields are optional.\nAn unset field comes from the schedule (scheduleRef), then from backup.timeouts of the operator configuration, then from the built-in default.\n",
+          "type": "object",
+          "properties": {
+            "actionTimeout": {
+              "description": "Maximum wait for one command on one host, a Go duration, e.g. 12h or 90m. Default 12h. Maximum 720h.",
+              "type": "string",
+              "format": "duration"
+            },
+            "errorResponsesMax": {
+              "description": "Number of polls in a row that can find no status row for a command before the operator treats the command as lost, e.g. after a sidecar restart. Default 5.",
+              "type": "integer",
+              "format": "int32",
+              "maximum": 1000,
+              "minimum": 1
+            },
+            "httpReceiveTimeout": {
+              "description": "http_receive_timeout and http_send_timeout of the inserts into system.backup_actions, a Go duration. It must cover a synchronous delete local or delete remote. Default 4h. Maximum 168h.",
+              "type": "string",
+              "format": "duration"
+            },
+            "unreachableTimeout": {
+              "description": "How long the operator retries a host after its first error before the host fails. An error is: ClickHouse does not answer, or the sidecar returns an error. Go duration. Default 10m. Maximum 168h.",
+              "type": "string",
+              "format": "duration"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false,
+      "x-kubernetes-validations": [
+        {
+          "rule": "has(self.clickHouseInstallation) != has(self.scheduleRef)",
+          "message": "exactly one of clickHouseInstallation and scheduleRef is required"
+        },
+        {
+          "rule": "(has(self.clickHouseInstallation) ? self.clickHouseInstallation : '') == (has(oldSelf.clickHouseInstallation) ? oldSelf.clickHouseInstallation : '') \u0026\u0026 (has(self.scheduleRef) ? self.scheduleRef.name : '') == (has(oldSelf.scheduleRef) ? oldSelf.scheduleRef.name : '') \u0026\u0026 (has(self.cluster) ? self.cluster : '') == (has(oldSelf.cluster) ? oldSelf.cluster : '')",
+          "message": "clickHouseInstallation, scheduleRef and cluster are immutable; create a new resource"
+        },
+        {
+          "rule": "!has(self.scheduleRef) || !(has(self.replicaSelection) || has(self.tables) || has(self.partitions) || has(self.activeDeadlineSeconds))",
+          "message": "a backup that runs a schedule takes its options from it: replicaSelection, tables, partitions and activeDeadlineSeconds are not set with scheduleRef"
+        },
+        {
+          "rule": "!has(self.scheduleRef) || (has(self.backupName) ? self.backupName : '') == ''",
+          "message": "a backup that runs a schedule is named with the schedule's backupNamePrefix: backupName is not set with scheduleRef"
+        },
+        {
+          "rule": "!has(self.scheduleRef) || !has(self.configOverrides)",
+          "message": "a backup that runs a schedule takes no configOverrides: they are not set with scheduleRef"
+        },
+        {
+          "rule": "!has(self.backupName) || !self.backupName.matches('-[0-9]{14}$')",
+          "message": "backupName must not end like the backups of a schedule, -YYYYMMDDHHMMSS, which the retention of a schedule of that prefix would prune"
+        }
+      ]
+    },
+    "status": {
+      "type": "object",
+      "properties": {
+        "backupName": {
+          "description": "Backup name, the same on all clusters.",
+          "type": "string"
+        },
+        "backups": {
+          "description": "The backup in the storage of each cluster, as the run listed it when it completed.\nNot refreshed later: a delete by hand or by retention does not show here. Not listed for schemaOnly.\n",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "cluster",
+              "name"
+            ],
+            "properties": {
+              "base": {
+                "description": "Backup that an incremental backup needs. Empty for a full backup.",
+                "type": "string"
+              },
+              "cluster": {
+                "description": "Cluster whose storage holds the backup.",
+                "type": "string"
+              },
+              "created": {
+                "description": "Earliest creation time that a shard lists.",
+                "type": "string",
+                "format": "date-time",
+                "nullable": true
+              },
+              "name": {
+                "description": "Backup name. With a naming template, the name of the backup of the first shard.",
+                "type": "string"
+              },
+              "size": {
+                "description": "Sum of the sizes that the hosts list, in bytes.",
+                "type": "integer",
+                "format": "int64"
+              },
+              "state": {
+                "description": "Complete: every shard holds the backup. Incomplete: a shard does not hold it. Broken: a host reports it broken.",
+                "type": "string",
+                "enum": [
+                  "Complete",
+                  "Incomplete",
+                  "Broken"
+                ]
+              }
+            },
+            "additionalProperties": false
+          },
+          "nullable": true
+        },
+        "backupsListTime": {
+          "description": "When a run last listed status.backups.",
+          "type": "string",
+          "format": "date-time",
+          "nullable": true
+        },
+        "clusters": {
+          "description": "Target clusters, resolved at validation, with the backup state on each. Each cluster has its own run.\n",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name"
+            ],
+            "properties": {
+              "completionTime": {
+                "type": "string",
+                "format": "date-time",
+                "nullable": true
+              },
+              "configSecret": {
+                "description": "Secret with the clickhouse-backup configuration that the run uses. It identifies the storage that holds the backup.",
+                "type": "string"
+              },
+              "hosts": {
+                "description": "Hosts of the cluster that the run works on.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "nullable": true
+              },
+              "message": {
+                "description": "Why the cluster waits, or the result of the backup on it.",
+                "type": "string"
+              },
+              "name": {
+                "description": "Name of the cluster",
+                "type": "string"
+              },
+              "phase": {
+                "description": "Phase of the backup on the cluster.",
+                "type": "string",
+                "enum": [
+                  "Pending",
+                  "Running",
+                  "Completed",
+                  "Failed",
+                  "Aborted"
+                ]
+              },
+              "reason": {
+                "description": "One-word reason why the cluster waits, or the result of the backup on it.",
+                "type": "string"
+              },
+              "run": {
+                "description": "Run state on the cluster. The operator resumes the run from it after a restart.",
+                "type": "object",
+                "properties": {
+                  "actions": {
+                    "description": "Commands the run inserted into system.backup_actions",
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "command": {
+                          "type": "string"
+                        },
+                        "error": {
+                          "type": "string"
+                        },
+                        "host": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string"
+                        },
+                        "step": {
+                          "type": "string"
+                        },
+                        "timeFrom": {
+                          "type": "string"
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "nullable": true
+                  },
+                  "hosts": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "backup": {
+                          "type": "string"
+                        },
+                        "base": {
+                          "type": "string"
+                        },
+                        "host": {
+                          "type": "string"
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "nullable": true
+                  },
+                  "mutated": {
+                    "type": "boolean"
+                  },
+                  "operation": {
+                    "type": "string"
+                  },
+                  "plan": {
+                    "type": "object",
+                    "properties": {
+                      "actionEnv": {
+                        "type": "string"
+                      },
+                      "backupName": {
+                        "type": "string"
+                      },
+                      "copyHosts": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "copyToDetached": {
+                        "type": "boolean"
+                      },
+                      "dataHosts": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "giveUp": {
+                        "type": "boolean"
+                      },
+                      "hadLocal": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "holdsRBAC": {
+                        "type": "boolean"
+                      },
+                      "key": {
+                        "type": "string"
+                      },
+                      "listed": {
+                        "type": "boolean"
+                      },
+                      "namingPrefix": {
+                        "type": "string"
+                      },
+                      "replaced": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "resumed": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "schemaCopies": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "sourceEnv": {
+                        "type": "string"
+                      }
+                    },
+                    "additionalProperties": false,
+                    "nullable": true
+                  },
+                  "step": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false,
+                "nullable": true
+              },
+              "startTime": {
+                "type": "string",
+                "format": "date-time",
+                "nullable": true
+              }
+            },
+            "additionalProperties": false
+          },
+          "x-kubernetes-list-map-keys": [
+            "name"
+          ],
+          "x-kubernetes-list-type": "map"
+        },
+        "completionTime": {
+          "type": "string",
+          "format": "date-time",
+          "nullable": true
+        },
+        "conditions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "type",
+              "status"
+            ],
+            "properties": {
+              "lastTransitionTime": {
+                "type": "string",
+                "format": "date-time",
+                "nullable": true
+              },
+              "message": {
+                "type": "string"
+              },
+              "observedGeneration": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "reason": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          "nullable": true
+        },
+        "durationSeconds": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "phase": {
+          "description": "Phase of the backup.",
+          "type": "string",
+          "enum": [
+            "Pending",
+            "Running",
+            "Completed",
+            "Failed",
+            "Aborted"
+          ]
+        },
+        "previousBackupNames": {
+          "description": "Backups made before spec.taskID reran the completed backup, newest first, at most 10. They stay in storage until retention or a manual delete removes them.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "nullable": true
+        },
+        "previousRuns": {
+          "description": "What earlier runs did on the clusters that spec.taskID reran with the same name. The rerun replaces the backup copies that they left.\n",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "cluster"
+            ],
+            "properties": {
+              "actions": {
+                "description": "Commands of the earlier runs that changed data on the hosts.",
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "command": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "host": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "step": {
+                      "type": "string"
+                    },
+                    "timeFrom": {
+                      "type": "string"
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "nullable": true
+              },
+              "cluster": {
+                "description": "Name of the cluster",
+                "type": "string"
+              },
+              "hosts": {
+                "description": "Hosts of the earlier runs, with the backup name on each.",
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "backup": {
+                      "type": "string"
+                    },
+                    "base": {
+                      "type": "string"
+                    },
+                    "host": {
+                      "type": "string"
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "nullable": true
+              }
+            },
+            "additionalProperties": false
+          },
+          "nullable": true
+        },
+        "rerunTime": {
+          "description": "Time when spec.taskID last reran the backup. The new backup name and the starting deadline count from this time.",
+          "type": "string",
+          "format": "date-time",
+          "nullable": true
+        },
+        "schedule": {
+          "description": "Settings copied from the schedule (scheduleRef). The operator updates them on each reconcile until the backup is validated.\nAfter that they stay fixed, and schedule changes do not affect the backup.\n",
+          "type": "object",
+          "properties": {
+            "activeDeadlineSeconds": {
+              "description": "activeDeadlineSeconds of the schedule.",
+              "type": "integer",
+              "format": "int64"
+            },
+            "backupNamePrefix": {
+              "description": "backupNamePrefix of the schedule. It names the backup.",
+              "type": "string"
+            },
+            "clickHouseInstallation": {
+              "description": "ClickHouseInstallation of the schedule.",
+              "type": "string"
+            },
+            "cluster": {
+              "description": "Target cluster. Empty means all clusters of the schedule.",
+              "type": "string"
+            },
+            "generation": {
+              "description": "Generation of the schedule when the settings were copied.",
+              "type": "integer",
+              "format": "int64"
+            },
+            "keepBackups": {
+              "description": "retention.keepBackups of the schedule. The retention after the backup keeps these backups in addition to the entries.",
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "name"
+                ],
+                "properties": {
+                  "name": {
+                    "description": "Name of the pinned backup.",
+                    "type": "string"
+                  },
+                  "until": {
+                    "description": "End of the pin, RFC 3339.",
+                    "type": "string",
+                    "format": "date-time"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "nullable": true
+            },
+            "name": {
+              "description": "Name of the ClickHouseBackupSchedule",
+              "type": "string"
+            },
+            "partitions": {
+              "description": "partitions of the schedule.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "nullable": true
+            },
+            "previousSchedules": {
+              "description": "status.retention.previous of the schedule. The retention after the backup keeps the backups that these changes hold.",
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "changeID"
+                ],
+                "properties": {
+                  "changeID": {
+                    "description": "Time of the change, RFC 3339 in UTC. It identifies the change.",
+                    "type": "string"
+                  },
+                  "expires": {
+                    "description": "Time when all backups held by the change expire, RFC 3339. See docs/backup.md for how it is computed.\n",
+                    "type": "string"
+                  },
+                  "keepAll": {
+                    "description": "If true, hold all backups made before the change until expires, whatever the entries. Set when the oldest changes are merged into one.",
+                    "type": "boolean"
+                  },
+                  "schedules": {
+                    "description": "Entries before the change.",
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "configOverrides": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "nullable": true
+                        },
+                        "day": {
+                          "type": "integer",
+                          "format": "int32"
+                        },
+                        "incremental": {
+                          "type": "string"
+                        },
+                        "keep": {
+                          "type": "integer",
+                          "format": "int32"
+                        },
+                        "period": {
+                          "type": "string"
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "nullable": true
+                  },
+                  "time": {
+                    "type": "string"
+                  },
+                  "timeZone": {
+                    "description": "Time zone before the change.",
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "nullable": true
+            },
+            "replicaSelection": {
+              "description": "replicaSelection of the schedule.",
+              "type": "string"
+            },
+            "schedules": {
+              "description": "Entries of the schedule. They control incremental backups and the retention after the backup.",
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "configOverrides": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "nullable": true
+                  },
+                  "day": {
+                    "type": "integer",
+                    "format": "int32"
+                  },
+                  "incremental": {
+                    "type": "string"
+                  },
+                  "keep": {
+                    "type": "integer",
+                    "format": "int32"
+                  },
+                  "period": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "schemaOnly": {
+              "description": "schemaOnly of the schedule.",
+              "type": "string"
+            },
+            "skipTableEngines": {
+              "description": "skipTableEngines of the schedule.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "nullable": true
+            },
+            "skipTables": {
+              "description": "skipTables of the schedule.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "nullable": true
+            },
+            "tables": {
+              "description": "tables of the schedule.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "nullable": true
+            },
+            "time": {
+              "type": "string"
+            },
+            "timeZone": {
+              "description": "timeZone of the schedule.",
+              "type": "string"
+            },
+            "timeouts": {
+              "description": "timeouts of the schedule. The timeouts of the backup override them field by field.\n",
+              "type": "object",
+              "properties": {
+                "actionTimeout": {
+                  "description": "Maximum wait for one command on one host, a Go duration, e.g. 12h or 90m. Default 12h. Maximum 720h.",
+                  "type": "string",
+                  "format": "duration"
+                },
+                "errorResponsesMax": {
+                  "description": "Number of polls in a row that can find no status row for a command before the operator treats the command as lost, e.g. after a sidecar restart. Default 5.",
+                  "type": "integer",
+                  "format": "int32"
+                },
+                "httpReceiveTimeout": {
+                  "description": "http_receive_timeout and http_send_timeout of the inserts into system.backup_actions, a Go duration. It must cover a synchronous delete local or delete remote. Default 4h. Maximum 168h.",
+                  "type": "string",
+                  "format": "duration"
+                },
+                "unreachableTimeout": {
+                  "description": "How long the operator retries a host after its first error before the host fails. An error is: ClickHouse does not answer, or the sidecar returns an error. Go duration. Default 10m. Maximum 168h.",
+                  "type": "string",
+                  "format": "duration"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        "startTime": {
+          "type": "string",
+          "format": "date-time",
+          "nullable": true
+        },
+        "taskID": {
+          "description": "The spec.taskID that the resource processes.",
+          "type": "string"
+        },
+        "taskIDsCompleted": {
+          "description": "Task IDs that the resource finished, newest first, at most 10. This includes IDs that arrived during a run and reran nothing.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "nullable": true
+        },
+        "taskIDsStarted": {
+          "description": "Task IDs that the resource started, newest first, at most 10.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "nullable": true
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

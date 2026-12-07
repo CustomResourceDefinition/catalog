@@ -44,6 +44,17 @@
                 "additionalProperties": false
               }
             },
+            "pki": {
+              "description": "PKI configures the ECK-managed PKI realm.",
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "description": "Enabled specifies whether to configure the ECK-managed PKI realm, which components with\nelasticsearchRef.authenticationMode: PKI use to authenticate with their TLS client certificate.\nRequires Elasticsearch 9.6.0+ and spec.http.tls.client.authentication.",
+                  "type": "boolean"
+                }
+              },
+              "additionalProperties": false
+            },
             "roles": {
               "description": "Roles to propagate to the Elasticsearch cluster.",
               "type": "array",
@@ -420,7 +431,7 @@
           "additionalProperties": false
         },
         "nodeSets": {
-          "description": "NodeSets allow specifying groups of Elasticsearch nodes sharing the same configuration and Pod templates.",
+          "description": "NodeSets allow specifying groups of Elasticsearch nodes sharing the same configuration and Pod templates.\nThe list is keyed by nodeSet name so that Server-Side Apply tracks field ownership per nodeSet\nand per field. Without this the list would default to atomic, and any write by the operator\n(for example the autoscaling controller updating a node count) would claim ownership of the\nwhole nodeSets tree, conflicting with tools such as Helm that manage the rest of the spec.",
           "type": "array",
           "minItems": 1,
           "items": {
@@ -452,7 +463,7 @@
                 "x-kubernetes-preserve-unknown-fields": true
               },
               "resources": {
-                "description": "Resources specifies the resource requests and limits (CPU and Memory only) for the Elasticsearch nodes in this NodeSet. When set, these override the resource requests and limits set in the PodTemplate for the primary Elasticsearch container. To set the resources for other containers, use the PodTemplate.Spec.Containers[].Resources field.",
+                "description": "Resources specifies the resource requests and limits (CPU and Memory only) for the Elasticsearch nodes in this NodeSet. When set, these override the resource requests and limits set in the PodTemplate for the primary Elasticsearch container. To set the resources for other containers, use the PodTemplate.Spec.Containers[].Resources field.\nIt also carries the storage request applied to this NodeSet's data volume claim.",
                 "type": "object",
                 "properties": {
                   "limits": {
@@ -520,6 +531,19 @@
                       }
                     },
                     "additionalProperties": false
+                  },
+                  "storage": {
+                    "description": "Storage overrides the storage request of this NodeSet's data volume claim: the claim named\n\"elasticsearch-data\" if present, otherwise the single claim when exactly one is declared. A\nnil value means \"do not override\", so any storage request already set in\nVolumeClaimTemplates is passed through unchanged. A non-nil value wins over the claim's own\nrequest.\n\nThis is the field the autoscaling controller writes. Keeping it out of VolumeClaimTemplates\nleaves that list, and therefore the storage class and access modes, owned solely by whoever\ndeclares it.",
+                    "pattern": "^(\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))))?$",
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "string"
+                      }
+                    ],
+                    "x-kubernetes-int-or-string": true
                   }
                 },
                 "additionalProperties": false
@@ -583,7 +607,7 @@
                           "x-kubernetes-list-type": "atomic"
                         },
                         "dataSource": {
-                          "description": "dataSource field can be used to specify either:\n* An existing VolumeSnapshot object (snapshot.storage.k8s.io/VolumeSnapshot)\n* An existing PVC (PersistentVolumeClaim)\nIf the provisioner or an external controller can support the specified data source,\nit will create a new volume based on the contents of the specified data source.\nWhen the AnyVolumeDataSource feature gate is enabled, dataSource contents will be copied to dataSourceRef,\nand dataSourceRef contents will be copied to dataSource when dataSourceRef.namespace is not specified.\nIf the namespace is specified, then dataSourceRef will not be copied to dataSource.",
+                          "description": "dataSource field can be used to specify either:\n* An existing VolumeSnapshot object (snapshot.storage.k8s.io/VolumeSnapshot)\n* An existing PVC (PersistentVolumeClaim)\nIf the provisioner or an external controller can support the specified data source,\nit will create a new volume based on the contents of the specified data source.\ndataSource contents will be copied to dataSourceRef, and dataSourceRef contents will be\ncopied to dataSource when dataSourceRef.namespace is not specified.\nIf the namespace is specified, then dataSourceRef will not be copied to dataSource.",
                           "type": "object",
                           "required": [
                             "kind",
@@ -607,7 +631,7 @@
                           "x-kubernetes-map-type": "atomic"
                         },
                         "dataSourceRef": {
-                          "description": "dataSourceRef specifies the object from which to populate the volume with data, if a non-empty\nvolume is desired. This may be any object from a non-empty API group (non\ncore object) or a PersistentVolumeClaim object.\nWhen this field is specified, volume binding will only succeed if the type of\nthe specified object matches some installed volume populator or dynamic\nprovisioner.\nThis field will replace the functionality of the dataSource field and as such\nif both fields are non-empty, they must have the same value. For backwards\ncompatibility, when namespace isn't specified in dataSourceRef,\nboth fields (dataSource and dataSourceRef) will be set to the same\nvalue automatically if one of them is empty and the other is non-empty.\nWhen namespace is specified in dataSourceRef,\ndataSource isn't set to the same value and must be empty.\nThere are three important differences between dataSource and dataSourceRef:\n* While dataSource only allows two specific types of objects, dataSourceRef\n  allows any non-core object, as well as PersistentVolumeClaim objects.\n* While dataSource ignores disallowed values (dropping them), dataSourceRef\n  preserves all values, and generates an error if a disallowed value is\n  specified.\n* While dataSource only allows local objects, dataSourceRef allows objects\n  in any namespaces.\n(Beta) Using this field requires the AnyVolumeDataSource feature gate to be enabled.\n(Alpha) Using the namespace field of dataSourceRef requires the CrossNamespaceVolumeDataSource feature gate to be enabled.",
+                          "description": "dataSourceRef specifies the object from which to populate the volume with data, if a non-empty\nvolume is desired. This may be any object from a non-empty API group (non\ncore object) or a PersistentVolumeClaim object.\nWhen this field is specified, volume binding will only succeed if the type of\nthe specified object matches some installed volume populator or dynamic\nprovisioner.\nThis field will replace the functionality of the dataSource field and as such\nif both fields are non-empty, they must have the same value. For backwards\ncompatibility, when namespace isn't specified in dataSourceRef,\nboth fields (dataSource and dataSourceRef) will be set to the same\nvalue automatically if one of them is empty and the other is non-empty.\nWhen namespace is specified in dataSourceRef,\ndataSource isn't set to the same value and must be empty.\nThere are three important differences between dataSource and dataSourceRef:\n* While dataSource only allows two specific types of objects, dataSourceRef\n  allows any non-core object, as well as PersistentVolumeClaim objects.\n* While dataSource ignores disallowed values (dropping them), dataSourceRef\n  preserves all values, and generates an error if a disallowed value is\n  specified.\n* While dataSource only allows local objects, dataSourceRef allows objects\n  in any namespaces.\n(Alpha) Using the namespace field of dataSourceRef requires the CrossNamespaceVolumeDataSource feature gate to be enabled.",
                           "type": "object",
                           "required": [
                             "kind",
@@ -764,7 +788,11 @@
               }
             },
             "additionalProperties": false
-          }
+          },
+          "x-kubernetes-list-map-keys": [
+            "name"
+          ],
+          "x-kubernetes-list-type": "map"
         },
         "podDisruptionBudget": {
           "description": "PodDisruptionBudget provides access to the default Pod disruption budget(s) for the Elasticsearch cluster.\nThe behavior depends on the license level.\nWith a Basic license or if podDisruptionBudget.spec is not empty:\n  The default budget doesn't allow any Pod to be removed in case the cluster is not green or if there is only one node of type `data` or `master`.\n  In all other cases the default podDisruptionBudget sets `minAvailable` equal to the total number of nodes minus 1.\nWith an Enterprise license and if podDisruptionBudget.spec is empty:\n  The default budget is split into multiple budgets, each targeting a specific node role type allowing additional disruptions\n  for certain roles according to the health status of the cluster.\n    Example:\n      All data roles (excluding frozen): allows disruptions only when the cluster is green.\n      All other roles: allows disruptions only when the cluster is yellow or green.\nTo disable, set `podDisruptionBudget` to the empty value (`{}` in YAML).",
@@ -806,7 +834,7 @@
               "type": "object",
               "properties": {
                 "maxUnavailable": {
-                  "description": "An eviction is allowed if at most \"maxUnavailable\" pods selected by\n\"selector\" are unavailable after the eviction, i.e. even in absence of\nthe evicted pod. For example, one can prevent all voluntary evictions\nby specifying 0. This is a mutually exclusive setting with \"minAvailable\".",
+                  "description": "maxUnavailable indicates that an eviction is allowed if at most \"maxUnavailable\" pods selected by\n\"selector\" are unavailable after the eviction, i.e. even in absence of\nthe evicted pod. For example, one can prevent all voluntary evictions\nby specifying 0. This is a mutually exclusive setting with \"minAvailable\".",
                   "anyOf": [
                     {
                       "type": "integer"
@@ -818,7 +846,7 @@
                   "x-kubernetes-int-or-string": true
                 },
                 "minAvailable": {
-                  "description": "An eviction is allowed if at least \"minAvailable\" pods selected by\n\"selector\" will still be available after the eviction, i.e. even in the\nabsence of the evicted pod.  So for example you can prevent all voluntary\nevictions by specifying \"100%\".",
+                  "description": "minAvailable indicates that an eviction is allowed if at least \"minAvailable\" pods selected by\n\"selector\" will still be available after the eviction, i.e. even in the\nabsence of the evicted pod.  So for example you can prevent all voluntary\nevictions by specifying \"100%\".",
                   "anyOf": [
                     {
                       "type": "integer"
@@ -830,7 +858,7 @@
                   "x-kubernetes-int-or-string": true
                 },
                 "selector": {
-                  "description": "Label query over pods whose evictions are managed by the disruption\nbudget.\nA null selector will match no pods, while an empty ({}) selector will select\nall pods within the namespace.",
+                  "description": "selector is a label query over pods whose evictions are managed by the disruption\nbudget.\nA null selector will match no pods, while an empty ({}) selector will select\nall pods within the namespace.",
                   "type": "object",
                   "properties": {
                     "matchExpressions": {
@@ -877,7 +905,7 @@
                   "x-kubernetes-map-type": "atomic"
                 },
                 "unhealthyPodEvictionPolicy": {
-                  "description": "UnhealthyPodEvictionPolicy defines the criteria for when unhealthy pods\nshould be considered for eviction. Current implementation considers healthy pods,\nas pods that have status.conditions item with type=\"Ready\",status=\"True\".\n\nValid policies are IfHealthyBudget and AlwaysAllow.\nIf no policy is specified, the default behavior will be used,\nwhich corresponds to the IfHealthyBudget policy.\n\nIfHealthyBudget policy means that running pods (status.phase=\"Running\"),\nbut not yet healthy can be evicted only if the guarded application is not\ndisrupted (status.currentHealthy is at least equal to status.desiredHealthy).\nHealthy pods will be subject to the PDB for eviction.\n\nAlwaysAllow policy means that all running pods (status.phase=\"Running\"),\nbut not yet healthy are considered disrupted and can be evicted regardless\nof whether the criteria in a PDB is met. This means perspective running\npods of a disrupted application might not get a chance to become healthy.\nHealthy pods will be subject to the PDB for eviction.\n\nAdditional policies may be added in the future.\nClients making eviction decisions should disallow eviction of unhealthy pods\nif they encounter an unrecognized policy in this field.",
+                  "description": "unhealthyPodEvictionPolicy defines the criteria for when unhealthy pods\nshould be considered for eviction. Current implementation considers healthy pods,\nas pods that have status.conditions item with type=\"Ready\",status=\"True\".\n\nValid policies are IfHealthyBudget and AlwaysAllow.\nIf no policy is specified, the default behavior will be used,\nwhich corresponds to the IfHealthyBudget policy.\n\nIfHealthyBudget policy means that running pods (status.phase=\"Running\"),\nbut not yet healthy can be evicted only if the guarded application is not\ndisrupted (status.currentHealthy is at least equal to status.desiredHealthy).\nHealthy pods will be subject to the PDB for eviction.\n\nAlwaysAllow policy means that all running pods (status.phase=\"Running\"),\nbut not yet healthy are considered disrupted and can be evicted regardless\nof whether the criteria in a PDB is met. This means perspective running\npods of a disrupted application might not get a chance to become healthy.\nHealthy pods will be subject to the PDB for eviction.\n\nAdditional policies may be added in the future.\nClients making eviction decisions should disallow eviction of unhealthy pods\nif they encounter an unrecognized policy in this field.",
                   "type": "string"
                 }
               },
@@ -1507,6 +1535,7 @@
                   "type": "object",
                   "properties": {
                     "configMapName": {
+                      "description": "ConfigMapName is the name of the config map.",
                       "type": "string"
                     }
                   },
@@ -1601,7 +1630,7 @@
           "format": "int32"
         },
         "conditions": {
-          "description": "Conditions holds the current service state of an Elasticsearch cluster.",
+          "description": "Conditions holds the current service state of an Elasticsearch cluster.\nResourcesAwareManagement reports whether the operator could compute CPU, memory, and storage\nfor the Elasticsearch Desired Nodes API. Present only for Elasticsearch 8.3 and later.\nTrue means resources were calculated and the operator will attempt to publish Desired Nodes when\nElasticsearch is reachable. False means calculation failed for at least one NodeSet; the operator\nthen attempts to clear Desired Nodes when Elasticsearch is reachable. The condition reflects\nresource calculation, not whether a Desired Nodes API call has already succeeded. The Elasticsearch\nresource is still reconciled.",
           "type": "array",
           "items": {
             "description": "Condition represents the ECK resource's condition.",
