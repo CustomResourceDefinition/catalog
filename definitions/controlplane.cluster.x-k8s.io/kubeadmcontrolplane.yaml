@@ -1,8 +1,6 @@
 apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
-  annotations:
-    controller-gen.kubebuilder.io/version: v0.20.0
   labels:
     cluster.x-k8s.io/v1beta1: v1beta1
     cluster.x-k8s.io/v1beta2: v1beta2
@@ -175,7 +173,9 @@ spec:
                                       description: Selects a key of a ConfigMap.
                                       properties:
                                         key:
-                                          description: The key to select.
+                                          description: |-
+                                            The key to select from the ConfigMap's Data field.
+                                            Keys in the BinaryData field are not currently propagated to container env vars.
                                           type: string
                                         name:
                                           default: ""
@@ -447,7 +447,9 @@ spec:
                                       description: Selects a key of a ConfigMap.
                                       properties:
                                         key:
-                                          description: The key to select.
+                                          description: |-
+                                            The key to select from the ConfigMap's Data field.
+                                            Keys in the BinaryData field are not currently propagated to container env vars.
                                           type: string
                                         name:
                                           default: ""
@@ -751,7 +753,9 @@ spec:
                                           description: Selects a key of a ConfigMap.
                                           properties:
                                             key:
-                                              description: The key to select.
+                                              description: |-
+                                                The key to select from the ConfigMap's Data field.
+                                                Keys in the BinaryData field are not currently propagated to container env vars.
                                               type: string
                                             name:
                                               default: ""
@@ -1025,7 +1029,9 @@ spec:
                                       description: Selects a key of a ConfigMap.
                                       properties:
                                         key:
-                                          description: The key to select.
+                                          description: |-
+                                            The key to select from the ConfigMap's Data field.
+                                            Keys in the BinaryData field are not currently propagated to container env vars.
                                           type: string
                                         name:
                                           default: ""
@@ -1348,6 +1354,18 @@ spec:
                           maxLength: 10240
                           minLength: 1
                           type: string
+                        contentFormat:
+                          description: |-
+                            contentFormat specifies how to interpret content after it is resolved (inline or from contentFrom).
+                            When set to "Template", content is rendered as a Go text/template.
+                            Available template variables:
+                              - .controlPlane.version: the Kubernetes version of the control plane (e.g. "v1.35.0").
+                                Only set when the cluster has a control plane reference that exposes spec.version.
+                            When set to "Raw" or omitted, content is used verbatim.
+                          enum:
+                          - Raw
+                          - Template
+                          type: string
                         contentFrom:
                           description: contentFrom is a referenced source of content
                             to populate the file.
@@ -1375,6 +1393,11 @@ spec:
                           required:
                           - secret
                           type: object
+                        defer:
+                          description: |-
+                            defer determines whether writing the file is deferred until the cloud-init final stage,
+                            after users are created and packages are installed.
+                          type: boolean
                         encoding:
                           description: encoding specifies the encoding of the file
                             contents.
@@ -2330,7 +2353,7 @@ spec:
                   nodeDeletionTimeout:
                     description: |-
                       nodeDeletionTimeout defines how long the machine controller will attempt to delete the Node that the Machine
-                      hosts after the Machine is marked for deletion. A duration of 0 will retry deletion indefinitely.
+                      hosts, measured from when the deletion of the Node started. A duration of 0 will retry deletion indefinitely.
                       If no value is provided, the default value for this property of the Machine resource will be used.
                     type: string
                   nodeDrainTimeout:
@@ -2468,12 +2491,20 @@ spec:
                       and then be\n\tremediated; such operation is considered a retry,
                       remediation-retry #1.\n\tIf M1-2 (replacement of M1-1) becomes
                       unhealthy, remediation-retry #2 will happen, etc.\n\nA retry
-                      could happen only after RetryPeriod from the previous retry.\nIf
-                      a machine is marked as unhealthy after MinHealthyPeriod from
-                      the previous remediation expired,\nthis is not considered a
-                      retry anymore because the new issue is assumed unrelated from
-                      the previous one.\n\nIf not set, the remedation will be retried
-                      infinitely."
+                      could happen only after RetryPeriod from the previous retry.\n\nIf
+                      a machine becomes unhealthy again before MinHealthyPeriod from
+                      the previous remediation expired,\nthis is considered a retry
+                      of the same sequence.\n\nIf a machine becomes unhealthy again
+                      after MinHealthyPeriod expired, this is not considered\na retry
+                      anymore because the new issue is assumed unrelated from the
+                      previous one.\n\nOnce MaxRetry is exhausted, remediation does
+                      not happen again until the machine becomes unhealthy\nafter
+                      MinHealthyPeriod from the previous remediation expired.\n\nThe
+                      number of retries is reset if the machine to be remediated does
+                      not match the KCP configuration anymore\n(e.g. version, infrastructure
+                      machine template or KubeadmConfig changed), because the replacement
+                      machine\nwill be created with a different configuration.\n\nIf
+                      not set, the remedation will be retried infinitely."
                     format: int32
                     type: integer
                   minHealthyPeriod:
@@ -2483,15 +2514,14 @@ spec:
                       a retry anymore, and thus the retry\ncounter restarts from 0.
                       For example, assuming MinHealthyPeriod is set to 1h (default)\n\n\tM1
                       become unhealthy; remediation happens, and M1-1 is created as
-                      a replacement.\n\tIf M1-1 (replacement of M1) has problems within
-                      the 1hr after the creation, also\n\tthis machine will be remediated
-                      and this operation is considered a retry - a problem related\n\tto
-                      the original issue happened to M1 -.\n\n\tIf instead the problem
-                      on M1-1 is happening after MinHealthyPeriod expired, e.g. four
-                      days after\n\tm1-1 has been created as a remediation of M1,
-                      the problem on M1-1 is considered unrelated to\n\tthe original
-                      issue happened to M1.\n\nIf not set, this value is defaulted
-                      to 1h."
+                      a replacement.\n\tIf M1-1 (replacement of M1) becomes unhealthy
+                      within the 1hr after M1 has been remediated, also\n\tthis machine
+                      will be remediated and this operation is considered a retry
+                      - a problem related\n\tto the original issue happened to M1
+                      -.\n\n\tIf instead M1-1 becomes unhealthy after MinHealthyPeriod
+                      expired, e.g. four days after\n\tM1 has been remediated, the
+                      problem on M1-1 is considered unrelated to\n\tthe original issue
+                      happened to M1.\n\nIf not set, this value is defaulted to 1h."
                     type: string
                   retryPeriod:
                     description: |-
@@ -2833,6 +2863,31 @@ spec:
                 maxLength: 256
                 minLength: 1
                 type: string
+              versions:
+                description: versions is the aggregated Kubernetes versions in this
+                  KubeadmControlPlane.
+                items:
+                  description: StatusVersion groups version-related status information.
+                  properties:
+                    replicas:
+                      description: replicas is the number of replicas at this version.
+                      format: int32
+                      minimum: 1
+                      type: integer
+                    version:
+                      description: version is the Kubernetes version.
+                      maxLength: 256
+                      minLength: 1
+                      type: string
+                  required:
+                  - version
+                  type: object
+                maxItems: 100
+                minItems: 1
+                type: array
+                x-kubernetes-list-map-keys:
+                - version
+                x-kubernetes-list-type: map
             type: object
         type: object
     served: true
@@ -3022,7 +3077,9 @@ spec:
                                       description: Selects a key of a ConfigMap.
                                       properties:
                                         key:
-                                          description: The key to select.
+                                          description: |-
+                                            The key to select from the ConfigMap's Data field.
+                                            Keys in the BinaryData field are not currently propagated to container env vars.
                                           type: string
                                         name:
                                           default: ""
@@ -3310,7 +3367,9 @@ spec:
                                       description: Selects a key of a ConfigMap.
                                       properties:
                                         key:
-                                          description: The key to select.
+                                          description: |-
+                                            The key to select from the ConfigMap's Data field.
+                                            Keys in the BinaryData field are not currently propagated to container env vars.
                                           type: string
                                         name:
                                           default: ""
@@ -3649,7 +3708,9 @@ spec:
                                           description: Selects a key of a ConfigMap.
                                           properties:
                                             key:
-                                              description: The key to select.
+                                              description: |-
+                                                The key to select from the ConfigMap's Data field.
+                                                Keys in the BinaryData field are not currently propagated to container env vars.
                                               type: string
                                             name:
                                               default: ""
@@ -3905,7 +3966,9 @@ spec:
                                       description: Selects a key of a ConfigMap.
                                       properties:
                                         key:
-                                          description: The key to select.
+                                          description: |-
+                                            The key to select from the ConfigMap's Data field.
+                                            Keys in the BinaryData field are not currently propagated to container env vars.
                                           type: string
                                         name:
                                           default: ""
@@ -4221,8 +4284,8 @@ spec:
                           x-kubernetes-validations:
                           - message: exactly one of the fields in [layout diskLayout]
                               must be set
-                            rule: '[has(self.layout),has(self.diskLayout)].filter(x,x==true).size()
-                              == 1'
+                            rule: (has(self.layout)?1:0)+(has(self.diskLayout)?1:0)
+                              == 1
                         maxItems: 100
                         type: array
                         x-kubernetes-list-type: atomic
@@ -4242,6 +4305,18 @@ spec:
                           description: content is the actual content of the file.
                           maxLength: 10240
                           minLength: 1
+                          type: string
+                        contentFormat:
+                          description: |-
+                            contentFormat specifies how to interpret content after it is resolved (inline or from contentFrom).
+                            When set to "Template", content is rendered as a Go text/template.
+                            Available template variables:
+                              - .controlPlane.version: the Kubernetes version of the control plane (e.g. "v1.35.0").
+                                Only set when the cluster has a control plane reference that exposes spec.version.
+                            When set to "Raw" or omitted, content is used verbatim.
+                          enum:
+                          - Raw
+                          - Template
                           type: string
                         contentFrom:
                           description: contentFrom is a referenced source of content
@@ -4270,6 +4345,11 @@ spec:
                           required:
                           - secret
                           type: object
+                        defer:
+                          description: |-
+                            defer determines whether writing the file is deferred until the cloud-init final stage,
+                            after users are created and packages are installed.
+                          type: boolean
                         encoding:
                           description: encoding specifies the encoding of the file
                             contents.
@@ -5357,7 +5437,7 @@ spec:
                           nodeDeletionTimeoutSeconds:
                             description: |-
                               nodeDeletionTimeoutSeconds defines how long the machine controller will attempt to delete the Node that the Machine
-                              hosts after the Machine is marked for deletion. A duration of 0 will retry deletion indefinitely.
+                              hosts, measured from when the deletion of the Node started. A duration of 0 will retry deletion indefinitely.
                               If no value is provided, the default value for this property of the Machine resource will be used.
                             format: int32
                             minimum: 0
@@ -5541,11 +5621,19 @@ spec:
                       remediation-retry #1.\n\tIf M1-2 (replacement of M1-1) becomes
                       unhealthy, remediation-retry #2 will happen, etc.\n\nA retry
                       could happen only after retryPeriodSeconds from the previous
-                      retry.\nIf a machine is marked as unhealthy after minHealthyPeriodSeconds
-                      from the previous remediation expired,\nthis is not considered
-                      a retry anymore because the new issue is assumed unrelated from
-                      the previous one.\n\nIf not set, the remedation will be retried
-                      infinitely."
+                      retry.\n\nIf a machine becomes unhealthy again before minHealthyPeriodSeconds
+                      from the previous remediation expired,\nthis is considered a
+                      retry of the same sequence.\n\nIf a machine becomes unhealthy
+                      again after minHealthyPeriodSeconds expired, this is not considered\na
+                      retry anymore because the new issue is assumed unrelated from
+                      the previous one.\n\nOnce maxRetry is exhausted, remediation
+                      does not happen again until the machine becomes unhealthy\nafter
+                      minHealthyPeriodSeconds from the previous remediation expired.\n\nThe
+                      number of retries is reset if the machine to be remediated does
+                      not match the KCP configuration anymore\n(e.g. version, infrastructure
+                      machine template or KubeadmConfig changed), because the replacement
+                      machine\nwill be created with a different configuration.\n\nIf
+                      not set, the remedation will be retried infinitely."
                     format: int32
                     type: integer
                   minHealthyPeriodSeconds:
@@ -5555,15 +5643,14 @@ spec:
                       a retry anymore, and thus the retry\ncounter restarts from 0.
                       For example, assuming minHealthyPeriodSeconds is set to 1h (default)\n\n\tM1
                       become unhealthy; remediation happens, and M1-1 is created as
-                      a replacement.\n\tIf M1-1 (replacement of M1) has problems within
-                      the 1hr after the creation, also\n\tthis machine will be remediated
-                      and this operation is considered a retry - a problem related\n\tto
-                      the original issue happened to M1 -.\n\n\tIf instead the problem
-                      on M1-1 is happening after minHealthyPeriodSeconds expired,
-                      e.g. four days after\n\tm1-1 has been created as a remediation
-                      of M1, the problem on M1-1 is considered unrelated to\n\tthe
-                      original issue happened to M1.\n\nIf not set, this value is
-                      defaulted to 1h."
+                      a replacement.\n\tIf M1-1 (replacement of M1) becomes unhealthy
+                      within the 1hr after M1 has been remediated, also\n\tthis machine
+                      will be remediated and this operation is considered a retry
+                      - a problem related\n\tto the original issue happened to M1
+                      -.\n\n\tIf instead M1-1 becomes unhealthy after minHealthyPeriodSeconds
+                      expired, e.g. four days after\n\tM1 has been remediated, the
+                      problem on M1-1 is considered unrelated to\n\tthe original issue
+                      happened to M1.\n\nIf not set, this value is defaulted to 1h."
                     format: int32
                     minimum: 0
                     type: integer
@@ -5924,9 +6011,36 @@ spec:
                 description: |-
                   version represents the minimum Kubernetes version for the control plane machines
                   in the cluster.
+
+                  Deprecated: This field is deprecated and is going to be removed in a future API version. Please use status.versions instead.
                 maxLength: 256
                 minLength: 1
                 type: string
+              versions:
+                description: versions is the aggregated Kubernetes versions in this
+                  KubeadmControlPlane.
+                items:
+                  description: StatusVersion groups version-related status information.
+                  properties:
+                    replicas:
+                      description: replicas is the number of replicas at this version.
+                      format: int32
+                      minimum: 1
+                      type: integer
+                    version:
+                      description: version is the Kubernetes version.
+                      maxLength: 256
+                      minLength: 1
+                      type: string
+                  required:
+                  - version
+                  type: object
+                maxItems: 100
+                minItems: 1
+                type: array
+                x-kubernetes-list-map-keys:
+                - version
+                x-kubernetes-list-type: map
             type: object
         required:
         - spec
