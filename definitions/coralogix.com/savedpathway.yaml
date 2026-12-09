@@ -47,7 +47,8 @@ spec:
             description: SavedPathwaySpec defines the desired state of a SavedPathway.
             properties:
               appName:
-                description: RUM application the pathway belongs to.
+                description: Name of the RUM application the pathway belongs to, as
+                  it appears in Coralogix.
                 maxLength: 1024
                 minLength: 1
                 type: string
@@ -56,23 +57,24 @@ spec:
                   rule: self == oldSelf
               direction:
                 default: after
-                description: Whether the paths show the pages after or before view.
+                description: Whether the paths show the pages after or before `view`.
+                  The default is `PATHWAY_DIRECTION_AFTER`.
                 enum:
                 - after
                 - before
                 type: string
               filters:
-                description: Session filters of the pathway. Empty when not set.
+                description: Session filters, with an AND relationship between them.
+                  When empty, no session filtering applies.
                 items:
                   description: SavedPathwayViewFilter is the ViewFilter object of
                     the API.
                   properties:
                     boolFilter:
-                      description: A boolean field with the value it must have.
+                      description: Boolean field with the value it must have.
                       properties:
                         field:
-                          description: Boolean field to filter on. BOOL_FILTER_FIELD_UNSPECIFIED
-                            is rejected.
+                          description: Boolean field to filter on.
                           enum:
                           - hasSessionReplay
                           - hasScreenshot
@@ -80,44 +82,45 @@ spec:
                           - isDeadClick
                           type: string
                         value:
-                          description: Value the field must have.
+                          description: Value of `field` by which to filter.
                           type: boolean
                       required:
                       - field
                       - value
                       type: object
                     numericFilter:
-                      description: A numeric field with the condition it must match.
+                      description: Numeric field with the condition it must match.
                       properties:
                         condition:
                           description: Condition the field must match.
                           properties:
                             max:
-                              description: Matches values less than or equal to max.
+                              description: Matches values less than or equal to `max`.
                               maxLength: 20
                               minLength: 1
                               pattern: ^-?[0-9]+$
                               type: string
                             min:
                               description: Matches values greater than or equal to
-                                min.
+                                `min`.
                               maxLength: 20
                               minLength: 1
                               pattern: ^-?[0-9]+$
                               type: string
                             range:
-                              description: Matches values from lower to upper, both
-                                included.
+                              description: Matches a range of values.
                               properties:
                                 lower:
-                                  description: Lowest matching value, included. Must
-                                    not be greater than upper.
+                                  description: Lowest value in the range. Values at
+                                    or above this value match. Must not be greater
+                                    than `upper`.
                                   maxLength: 20
                                   minLength: 1
                                   pattern: ^-?[0-9]+$
                                   type: string
                                 upper:
-                                  description: Highest matching value, included.
+                                  description: Highest value in the range. Values
+                                    at or below this value match.
                                   maxLength: 20
                                   minLength: 1
                                   pattern: ^-?[0-9]+$
@@ -132,8 +135,7 @@ spec:
                             rule: '(has(self.max) ? 1 : 0) + (has(self.min) ? 1 :
                               0) + (has(self.range) ? 1 : 0) == 1'
                         field:
-                          description: Numeric field to filter on. NUMERIC_FILTER_FIELD_UNSPECIFIED
-                            is rejected.
+                          description: Numeric field to filter on.
                           enum:
                           - errorCount
                           - actionCount
@@ -151,14 +153,13 @@ spec:
                       - field
                       type: object
                     stringFilter:
-                      description: A string field with the condition it must match.
+                      description: String field with the condition it must match.
                       properties:
                         condition:
                           description: Condition the field must match.
                           properties:
                             operator:
-                              description: Matching operator. STRING_CONDITION_OPERATOR_UNSPECIFIED
-                                is rejected.
+                              description: Matching operator.
                               enum:
                               - equal
                               - notEqual
@@ -170,7 +171,7 @@ spec:
                               - notEndWith
                               type: string
                             values:
-                              description: Values to match. At least one is required.
+                              description: Values to match. This can't be empty.
                               items:
                                 maxLength: 1024
                                 minLength: 1
@@ -184,8 +185,7 @@ spec:
                           - values
                           type: object
                         field:
-                          description: String field to filter on. STRING_FILTER_FIELD_UNSPECIFIED
-                            is rejected.
+                          description: String field to filter on.
                           enum:
                           - urlSchema
                           - urlSubdomain
@@ -243,23 +243,23 @@ spec:
                 maxItems: 100
                 type: array
               name:
-                description: Display name of the pathway. Does not have to be unique.
+                description: Pathway display name.
                 maxLength: 1024
                 minLength: 1
                 type: string
               pagesCount:
                 default: 5
-                description: Number of pages after or before view in each path.
+                description: Number of pages after or before `view` in each path.
+                  The default is 5.
                 format: int32
                 maximum: 2147483647
                 minimum: 1
                 type: integer
               timeRange:
-                description: Time range of the pathway.
+                description: Pathway time range.
                 properties:
                   calendar:
-                    description: Named calendar window, resolved in the viewer's timezone.
-                      CALENDAR_WINDOW_UNSPECIFIED is rejected.
+                    description: Named calendar window.
                     enum:
                     - today
                     - yesterday
@@ -268,16 +268,15 @@ spec:
                     description: Absolute time range between two timestamps.
                     properties:
                       fromTimestampMs:
-                        description: 'Start of the range, in Unix milliseconds. Inclusive:
-                          events at exactly this time are in the range.'
+                        description: Start of the range, in Unix milliseconds. Events
+                          that occurred at or after this time are in range.
                         maxLength: 20
                         minLength: 1
                         pattern: ^[1-9][0-9]{0,18}$
                         type: string
                       toTimestampMs:
-                        description: 'End of the range, in Unix milliseconds. Exclusive:
-                          events at exactly this time are not in the range, so consecutive
-                          ranges can share a boundary.'
+                        description: End of the range, in Unix milliseconds. Events
+                          at exactly this time or later are not in range.
                         maxLength: 20
                         minLength: 1
                         pattern: ^[1-9][0-9]{0,18}$
@@ -300,13 +299,15 @@ spec:
                     + (has(self.relativeMinutes) ? 1 : 0) == 1'
               topN:
                 default: 20
-                description: Number of paths shown, most common first.
+                description: Number of paths shown, most common first. The default
+                  is 20.
                 format: int32
                 maximum: 2147483647
                 minimum: 1
                 type: integer
               view:
-                description: View (page) the paths are traced from.
+                description: Page the paths are traced from, specified by its path,
+                  such as `/cart`.
                 maxLength: 1024
                 minLength: 1
                 type: string

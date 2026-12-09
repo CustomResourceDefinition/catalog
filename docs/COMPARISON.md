@@ -9,7 +9,7 @@ This page lists missing CRD validation schemas that are present in alternative c
 
 | Coverage | Schemas in theirs | Schemas in /schema | Ignored Missing Schemas |
 | --- | --- | --- | --- |
-| 99.61% | 4150 | 13373 | 91 |
+| 99.54% | 4157 | 13384 | 91 |
 
 ### Missing Schemas
 
@@ -43,6 +43,12 @@ This page lists missing CRD validation schemas that are present in alternative c
 | secret-sync.gke.io | |
 | --- | --- |
 | secretsync | v1 |
+
+| stunner.l7mp.io | |
+| --- | --- |
+| siptrunk | v1alpha1 |
+| tcproute | v1 |
+| turnroute | v1 |
 
 ### Ignored Schemas
 
