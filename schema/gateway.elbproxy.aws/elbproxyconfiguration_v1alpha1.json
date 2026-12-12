@@ -1,0 +1,394 @@
+{
+  "description": "ELBProxyConfiguration is a CRD for ELB for Envoy proxy configuration.\n\nELBProxyConfiguration is a direct Gateway API policy: it attaches to one or more Gateway\nor GatewayClass resources via spec.targetRefs. When a Gateway is targeted, the\nELBProxyConfiguration must live in the same namespace as the Gateway.\n\nWhen a GatewayClass is targeted, the ELBProxyConfiguration must live in the controller's own namespace\nGatewayClass-scope targetRefs from ELBProxyConfigurations in any other namespace are ignored.",
+  "type": "object",
+  "properties": {
+    "apiVersion": {
+      "description": "APIVersion defines the versioned schema of this representation of an object.\nServers should convert recognized schemas to the latest internal value, and\nmay reject unrecognized values.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources",
+      "type": "string"
+    },
+    "kind": {
+      "description": "Kind is a string value representing the REST resource this object represents.\nServers may infer this from the endpoint the client submits requests to.\nCannot be updated.\nIn CamelCase.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds",
+      "type": "string"
+    },
+    "metadata": {
+      "type": "object"
+    },
+    "spec": {
+      "type": "object",
+      "required": [
+        "networkConfiguration",
+        "roleArn",
+        "targetRefs"
+      ],
+      "properties": {
+        "attributes": {
+          "description": "Attributes for proxy configuration. Each key can appear only once.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "key",
+              "value"
+            ],
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          "x-kubernetes-list-map-keys": [
+            "key"
+          ],
+          "x-kubernetes-list-type": "map"
+        },
+        "customerKmsKeyArn": {
+          "description": "CustomerKmsKeyArn is the ARN of a customer-managed KMS key (CMK) used to\nencrypt the proxy's configuration content. If unset, the default\nservice-owned key is used.",
+          "type": "string"
+        },
+        "ingressCidrs": {
+          "description": "IngressCidrs restricts which CIDR ranges are allowed to reach the proxy's\nfrontend security group. Applies to all listener ports.\n\nEach entry must be a valid IPv4 CIDR or IPv6 CIDR\n\nIf unset, defaults to [\"0.0.0.0/0\", \"::/0\"] — open to all traffic.\nOnly applies when the controller manages the frontend SG (i.e. when\nspec.networkConfiguration.vpcConfiguration.securityGroups is not set).",
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "type": "string"
+          }
+        },
+        "ingressPrefixLists": {
+          "description": "IngressPrefixLists specifies AWS prefix list IDs whose members are allowed\nto reach the proxy's frontend security group. Applies to all listener ports.\n\nEach entry must be a valid AWS prefix list ID (e.g. \"pl-0123456789abcdef0\").\n\nOnly applies when the controller manages the frontend SG (i.e. when\nspec.networkConfiguration.vpcConfiguration.securityGroups is not set).",
+          "type": "array",
+          "maxItems": 30,
+          "items": {
+            "type": "string"
+          }
+        },
+        "name": {
+          "description": "Name of the proxy. If unspecified, it is generated automatically.\n\nChanging it replaces the proxy: the controller deletes it and creates a new one.",
+          "type": "string",
+          "maxLength": 32,
+          "minLength": 1,
+          "pattern": "^[a-zA-Z0-9]+$|^[a-zA-Z0-9][a-zA-Z0-9-]*[a-zA-Z0-9]$"
+        },
+        "networkConfiguration": {
+          "description": "NetworkConfiguration for VPC and IP settings",
+          "type": "object",
+          "properties": {
+            "ipConfiguration": {
+              "description": "IpConfiguration defines IP addressing settings for IPv4 and IPv6.\nChanging it replaces the proxy: the controller deletes it and creates a new one.",
+              "type": "object",
+              "properties": {
+                "ipAddressingConfiguration": {
+                  "description": "IpAddressingConfiguration defines IPv4 and IPv6 addressability settings.\nIf unset, defaults are derived from the EnvoyProxy IPFamily:\n  IPv4 (default): ipv4=internal, ipv6=off\n  IPv6:           ipv4=off,      ipv6=internal\n  DualStack:      ipv4=internal, ipv6=internal\n\"internal\" (default) means VPC-only; use \"internet-facing\" to expose publicly.\nThe ELB Proxy API rejects these combinations: both off; IPv4 internet-facing\nwith IPv6 internal; and IPv4 internal with IPv6 internet-facing. Quote \"off\"\nin YAML, since an unquoted off is parsed as the boolean false.",
+                  "type": "object",
+                  "properties": {
+                    "ipv4Addressability": {
+                      "description": "Ipv4Addressability defines IPv4 addressing mode.\nIf unset, defaults are derived from the EnvoyProxy IPFamily. \"internal\" is the default.",
+                      "type": "string",
+                      "enum": [
+                        "off",
+                        "internal",
+                        "internet-facing"
+                      ]
+                    },
+                    "ipv6Addressability": {
+                      "description": "Ipv6Addressability defines IPv6 addressing mode.\nIf unset, defaults are derived from the EnvoyProxy IPFamily. \"off\" is the default for IPv4-only.",
+                      "type": "string",
+                      "enum": [
+                        "off",
+                        "internal",
+                        "internet-facing"
+                      ]
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "additionalProperties": false
+            },
+            "vpcConfiguration": {
+              "description": "VpcConfiguration defines VPC-specific settings including subnets and security groups.",
+              "type": "object",
+              "properties": {
+                "securityGroups": {
+                  "description": "SecurityGroups for the proxy. If unspecified, the controller will use default security groups.",
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "securityGroupId"
+                    ],
+                    "properties": {
+                      "securityGroupId": {
+                        "type": "string"
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "subnets": {
+                  "description": "Subnets for the proxy. If unspecified, the controller will use subnet Auto-Discovery.\nWhen set, provide at least 2 subnets, each in a different Availability Zone,\nall in the same VPC.",
+                  "type": "array",
+                  "minItems": 2,
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "subnetId"
+                    ],
+                    "properties": {
+                      "subnetId": {
+                        "type": "string"
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        "roleArn": {
+          "description": "The Amazon Resource Name (ARN) of the IAM role that provides permissions to\nthe code that your Envoy configuration runs on the proxy, such as filters and\nextensions. These are the permissions that this code needs when it calls AWS\nservices.\n\nChanging it replaces the proxy: the controller deletes it and creates a new one.",
+          "type": "string",
+          "maxLength": 2048,
+          "minLength": 20,
+          "pattern": "^arn:[a-z-]+:iam::[0-9]{12}:role/.+$"
+        },
+        "tags": {
+          "description": "Tags defines list of Tags on the Proxy.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "targetRefs": {
+          "description": "TargetRefs are the Gateway or GatewayClass resources this ELBProxyConfiguration\nattaches to.\n\nOnly group \"gateway.networking.k8s.io\" with kind \"Gateway\" or\n\"GatewayClass\" are accepted. Gateway targets resolve within the\nELBProxyConfiguration's own namespace; GatewayClass targets are honored only\nwhen the ELBProxyConfiguration lives in the controller's own namespace\nWhen multiple ELBProxyConfigurations resolve to the same Gateway, a Gateway-scoped\nattachment overrides a GatewayClass-scoped one. Ties within the same\nscope are broken by creationTimestamp, then namespace, then name.",
+          "type": "array",
+          "maxItems": 16,
+          "minItems": 1,
+          "items": {
+            "description": "LocalPolicyTargetReference identifies an API object to apply a direct or\ninherited policy to. This should be used as part of Policy resources\nthat can target Gateway API resources. For more information on how this\npolicy attachment model works, and a sample Policy resource, refer to\nthe policy attachment documentation for Gateway API.",
+            "type": "object",
+            "required": [
+              "group",
+              "kind",
+              "name"
+            ],
+            "properties": {
+              "group": {
+                "description": "Group is the group of the target resource.",
+                "type": "string",
+                "maxLength": 253,
+                "pattern": "^$|^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$"
+              },
+              "kind": {
+                "description": "Kind is kind of the target resource.",
+                "type": "string",
+                "maxLength": 63,
+                "minLength": 1,
+                "pattern": "^[a-zA-Z]([-a-zA-Z0-9]*[a-zA-Z0-9])?$"
+              },
+              "name": {
+                "description": "Name is the name of the target resource.",
+                "type": "string",
+                "maxLength": 253,
+                "minLength": 1
+              }
+            },
+            "additionalProperties": false
+          },
+          "x-kubernetes-validations": [
+            {
+              "rule": "self.all(r, r.group == 'gateway.networking.k8s.io' \u0026\u0026 (r.kind == 'Gateway' || r.kind == 'GatewayClass'))",
+              "message": "targetRefs must reference gateway.networking.k8s.io/Gateway or gateway.networking.k8s.io/GatewayClass"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "status": {
+      "description": "ELBProxyConfigurationStatus defines the observed state of ELBProxyConfiguration",
+      "type": "object",
+      "properties": {
+        "conditions": {
+          "description": "Conditions describe the ELBProxyConfiguration.\n\nKnown condition types:\n  - \"Accepted\": True when this is the winning policy for at least one target\n    Gateway; False/Conflicted or False/InvalidTargetRef otherwise.\n  - \"Programmed\": True when at least one backing proxy is active. Per-Gateway\n    health is in Proxies.",
+          "type": "array",
+          "items": {
+            "description": "Condition contains details for one aspect of the current state of this API Resource.",
+            "type": "object",
+            "required": [
+              "lastTransitionTime",
+              "message",
+              "reason",
+              "status",
+              "type"
+            ],
+            "properties": {
+              "lastTransitionTime": {
+                "description": "lastTransitionTime is the last time the condition transitioned from one status to another.\nThis should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.",
+                "type": "string",
+                "format": "date-time"
+              },
+              "message": {
+                "description": "message is a human readable message indicating details about the transition.\nThis may be an empty string.",
+                "type": "string",
+                "maxLength": 32768
+              },
+              "observedGeneration": {
+                "description": "observedGeneration represents the .metadata.generation that the condition was set based upon.\nFor instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date\nwith respect to the current state of the instance.",
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "reason": {
+                "description": "reason contains a programmatic identifier indicating the reason for the condition's last transition.\nProducers of specific condition types may define expected values and meanings for this field,\nand whether the values are considered a guaranteed API.\nThe value should be a CamelCase string.\nThis field may not be empty.",
+                "type": "string",
+                "maxLength": 1024,
+                "minLength": 1,
+                "pattern": "^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$"
+              },
+              "status": {
+                "description": "status of the condition, one of True, False, Unknown.",
+                "type": "string",
+                "enum": [
+                  "True",
+                  "False",
+                  "Unknown"
+                ]
+              },
+              "type": {
+                "description": "type of condition in CamelCase or in foo.example.com/CamelCase.",
+                "type": "string",
+                "maxLength": 316,
+                "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$"
+              }
+            },
+            "additionalProperties": false
+          },
+          "x-kubernetes-list-map-keys": [
+            "type"
+          ],
+          "x-kubernetes-list-type": "map"
+        },
+        "observedGeneration": {
+          "description": "ObservedGeneration reflects the generation of the most recently observed ELBProxyConfiguration",
+          "type": "integer",
+          "format": "int64"
+        },
+        "proxies": {
+          "description": "Proxies reports the health of each AWS proxy backing this ELBProxyConfiguration,\none entry per target Gateway (a merged GatewayClass has one entry).\n\nAtomic because the key, gatewayRef, is a struct and a listMapKey must be scalar.",
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "description": "ProxyStatusEntry reports the health of one AWS proxy backing this ELBProxyConfiguration\nfor a specific target Gateway.",
+            "type": "object",
+            "required": [
+              "gatewayRef"
+            ],
+            "properties": {
+              "conditions": {
+                "description": "Conditions describe the health of this proxy.\n\nKnown condition types:\n  - \"Programmed\": True when the proxy is active. False with reason Pending\n    (being created), ActionRequired (the AWS status reasons are in the message),\n    CreateFailed, or Deleting. After Deleting, the entry is removed on Gateway\n    deletion, or moves to Pending on replacement.",
+                "type": "array",
+                "items": {
+                  "description": "Condition contains details for one aspect of the current state of this API Resource.",
+                  "type": "object",
+                  "required": [
+                    "lastTransitionTime",
+                    "message",
+                    "reason",
+                    "status",
+                    "type"
+                  ],
+                  "properties": {
+                    "lastTransitionTime": {
+                      "description": "lastTransitionTime is the last time the condition transitioned from one status to another.\nThis should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.",
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "message": {
+                      "description": "message is a human readable message indicating details about the transition.\nThis may be an empty string.",
+                      "type": "string",
+                      "maxLength": 32768
+                    },
+                    "observedGeneration": {
+                      "description": "observedGeneration represents the .metadata.generation that the condition was set based upon.\nFor instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date\nwith respect to the current state of the instance.",
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 0
+                    },
+                    "reason": {
+                      "description": "reason contains a programmatic identifier indicating the reason for the condition's last transition.\nProducers of specific condition types may define expected values and meanings for this field,\nand whether the values are considered a guaranteed API.\nThe value should be a CamelCase string.\nThis field may not be empty.",
+                      "type": "string",
+                      "maxLength": 1024,
+                      "minLength": 1,
+                      "pattern": "^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$"
+                    },
+                    "status": {
+                      "description": "status of the condition, one of True, False, Unknown.",
+                      "type": "string",
+                      "enum": [
+                        "True",
+                        "False",
+                        "Unknown"
+                      ]
+                    },
+                    "type": {
+                      "description": "type of condition in CamelCase or in foo.example.com/CamelCase.",
+                      "type": "string",
+                      "maxLength": 316,
+                      "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$"
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "x-kubernetes-list-map-keys": [
+                  "type"
+                ],
+                "x-kubernetes-list-type": "map"
+              },
+              "gatewayRef": {
+                "description": "GatewayRef identifies the Gateway this entry describes.",
+                "type": "object",
+                "required": [
+                  "name"
+                ],
+                "properties": {
+                  "kind": {
+                    "description": "Kind of the referent: \"GatewayClass\" for a merged gateway, else \"Gateway\".",
+                    "type": "string",
+                    "default": "Gateway",
+                    "enum": [
+                      "Gateway",
+                      "GatewayClass"
+                    ]
+                  },
+                  "name": {
+                    "description": "Name of the referent Gateway (or GatewayClass name for a merged gateway).",
+                    "type": "string"
+                  },
+                  "namespace": {
+                    "description": "Namespace of the referent. Empty for a merged GatewayClass (cluster-scoped).",
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "proxyArn": {
+                "description": "ProxyArn is the ARN of the AWS proxy backing this Gateway. Empty until known.",
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          "x-kubernetes-list-type": "atomic"
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}
