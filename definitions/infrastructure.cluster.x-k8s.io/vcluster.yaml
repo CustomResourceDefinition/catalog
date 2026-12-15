@@ -2,7 +2,7 @@ apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
   annotations:
-    controller-gen.kubebuilder.io/version: v0.16.0
+    controller-gen.kubebuilder.io/version: v0.16.5
   labels:
     cluster.x-k8s.io/v1alpha3: v1alpha1
     cluster.x-k8s.io/v1alpha4: v1alpha1
@@ -17,7 +17,23 @@ spec:
     singular: vcluster
   scope: Namespaced
   versions:
-  - name: v1alpha1
+  - additionalPrinterColumns:
+    - jsonPath: .spec.helmRelease.chart.version
+      name: Version
+      type: string
+    - jsonPath: .status.ready
+      name: Ready
+      type: boolean
+    - jsonPath: .status.phase
+      name: Phase
+      type: string
+    - jsonPath: .status.message
+      name: Message
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
     schema:
       openAPIV3Schema:
         description: VCluster is the Schema for the vclusters API
@@ -45,17 +61,19 @@ spec:
               controlPlaneEndpoint:
                 description: ControlPlaneEndpoint represents the endpoint used to
                   communicate with the control plane.
+                minProperties: 1
                 properties:
                   host:
-                    description: The hostname on which the API server is serving.
+                    description: host is the hostname on which the API server is serving.
+                    maxLength: 512
+                    minLength: 1
                     type: string
                   port:
-                    description: The port on which the API server is serving.
+                    description: port is the port on which the API server is serving.
                     format: int32
+                    maximum: 65535
+                    minimum: 1
                     type: integer
-                required:
-                - host
-                - port
                 type: object
               helmRelease:
                 description: |-
@@ -78,6 +96,10 @@ spec:
                   values:
                     description: the values for the given chart
                     type: string
+                  valuesObject:
+                    description: the values for the given chart
+                    type: object
+                    x-kubernetes-preserve-unknown-fields: true
                 type: object
             type: object
           status:
@@ -129,7 +151,13 @@ spec:
                   - type
                   type: object
                 type: array
+              externalManagedControlPlane:
+                description: |-
+                  ExternalManagedControlPlane is required by Cluster API to indicate that the control plane
+                  is externally managed.
+                type: boolean
               initialized:
+                default: false
                 description: Initialized defines if the virtual cluster control plane
                   was initialized.
                 type: boolean
@@ -146,8 +174,14 @@ spec:
               phase:
                 description: Phase describes the current phase the virtual cluster
                   is in
+                enum:
+                - ""
+                - Pending
+                - Deployed
+                - Failed
                 type: string
               ready:
+                default: false
                 description: Ready defines if the virtual cluster control plane is
                   ready.
                 type: boolean
@@ -162,4 +196,3 @@ spec:
     storage: true
     subresources:
       status: {}
-

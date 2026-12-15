@@ -150,6 +150,53 @@
             "additionalProperties": false
           }
         },
+        "sources": {
+          "description": "Sources defines external sources that properties can read with $(source...).",
+          "type": "array",
+          "items": {
+            "description": "ApplicationSource defines a source binding under spec.sources.",
+            "type": "object",
+            "required": [
+              "name",
+              "type"
+            ],
+            "properties": {
+              "autoUpdate": {
+                "description": "AutoUpdate controls whether a change to this source's resolved value\nre-dispatches the components and traits that read it, without waiting for\nthe workflow to run again.\n\nUnset defers to the EnableSourceAutoUpdate feature gate, so a platform can\nset the fleet-wide default and an Application can disagree per binding: a\nregistry address worth picking up immediately and a feature flag that\nshould wait for the next rollout can sit side by side.\n\nA publishVersion pin freezes only the gate's default. True here keeps the\nbinding live under a pin: it refreshes data and never cuts a new version.",
+                "type": "boolean"
+              },
+              "name": {
+                "type": "string"
+              },
+              "properties": {
+                "type": "object",
+                "x-kubernetes-preserve-unknown-fields": true
+              },
+              "statusPolicy": {
+                "description": "StatusPolicy controls what source resolution details are exposed on Application status.",
+                "type": "object",
+                "properties": {
+                  "exposeConsumedValues": {
+                    "description": "ExposeConsumedValues controls whether the values a reader took from this\nsource are written to status. When false the properties that read it are\nstill listed, without their values.\n\nUnset means expose, so the knobs in this struct stay independent: asking\nfor one path to be masked is a narrower request than asking for silence,\nand must not be read as the wider one.",
+                    "type": "boolean"
+                  },
+                  "maskPaths": {
+                    "description": "MaskPaths redacts source attributes before they are written to status, in\naddition to those the definition marks +sensitive. Paths are dot-delimited,\nfor example \"nested.token\".",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "additionalProperties": false
+              },
+              "type": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
         "workflow": {
           "description": "Workflow defines how to customize the control logic.\nIf workflow is specified, Vela won't apply any resource, but provide rendered output in AppRevision.\nWorkflow steps are executed in array order, and each step:\n- will have a context in annotation.\n- should mark \"finish\" phase in status.conditions.",
           "type": "object",
@@ -170,6 +217,7 @@
               "additionalProperties": false
             },
             "ref": {
+              "description": "Ref names a Workflow object to run in place of Steps: the one in the Application's\nnamespace, else a shared one of that name in the system definition namespace\n(vela-system unless set otherwise).\nThe author needs get on it where definition permissions or AuthenticateApplication\nare enforced.",
               "type": "string"
             },
             "steps": {
@@ -187,6 +235,38 @@
                     "items": {
                       "type": "string"
                     }
+                  },
+                  "forEach": {
+                    "description": "ForEach runs the step once per item. On a step-group, the whole group runs once\nper item.",
+                    "type": "object",
+                    "properties": {
+                      "from": {
+                        "description": "From reads the list from a workflow variable, with the same path syntax as\ninputs[].from.",
+                        "type": "string"
+                      },
+                      "items": {
+                        "description": "Items is the list itself. It is any JSON value rather than a list so that a\nKubeVela Application can give a single $( ) expression, resolved to the list\nbefore the workflow runs.",
+                        "x-kubernetes-preserve-unknown-fields": true
+                      },
+                      "key": {
+                        "description": "Key names each item's steps by its value instead of its index: paths into the\nitem whose values, joined with \"-\", replace the index in the step names. Each\nvalue must be a string or an integer, and the joined keys unique in the list.",
+                        "type": "array",
+                        "maxItems": 8,
+                        "minItems": 1,
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "mode": {
+                        "description": "Mode is StepByStep (the default: one item at a time) or DAG (every item at once).",
+                        "type": "string",
+                        "enum": [
+                          "StepByStep",
+                          "DAG"
+                        ]
+                      }
+                    },
+                    "additionalProperties": false
                   },
                   "if": {
                     "description": "If is the if condition of the step",
@@ -561,6 +641,42 @@
             "additionalProperties": false
           }
         },
+        "dependencies": {
+          "description": "Dependencies is what each component depends on: the components named in\nits dependsOn, those whose outputs its inputs read, and those its property\nexpressions read.",
+          "type": "array",
+          "items": {
+            "description": "ComponentDependency is one component another depends on. A dependency on a\ncomponent beside the dependent, in its own cluster and namespace, orders the\ndependent after it. One from an expression that names a cluster or namespace\nis read there, and is ordered by the workflow instead.",
+            "type": "object",
+            "required": [
+              "component",
+              "dependsOn",
+              "source"
+            ],
+            "properties": {
+              "cluster": {
+                "description": "Cluster is the cluster an expression reads the component in, when it names one.",
+                "type": "string"
+              },
+              "component": {
+                "description": "Component is the component that depends.",
+                "type": "string"
+              },
+              "dependsOn": {
+                "description": "DependsOn is the component depended on.",
+                "type": "string"
+              },
+              "namespace": {
+                "description": "Namespace is the namespace an expression reads the component in, when it names one.",
+                "type": "string"
+              },
+              "source": {
+                "description": "Source is where the dependency is declared.",
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
         "latestRevision": {
           "description": "LatestRevision of the application configuration it generates",
           "type": "object",
@@ -744,6 +860,134 @@
             "additionalProperties": false
           }
         },
+        "sources": {
+          "description": "Sources reports each spec.sources[] binding: whether it resolved, what\nbacks it, when that expires, whether it auto-updates, and who read it.\n\nApplication-level because a binding is declared once for the whole\nApplication. The per-component list under Services says only what that\ncomponent consumed.",
+          "type": "array",
+          "items": {
+            "description": "ApplicationSourceStatus records source resolution status.",
+            "type": "object",
+            "required": [
+              "name"
+            ],
+            "properties": {
+              "autoUpdate": {
+                "description": "AutoUpdate reports whether a change to this binding re-dispatches the\ncomponents reading it, after the feature gate, the binding's own setting and\nany publishVersion pin have all been resolved. When it is false and the\nbinding asked for true, Message says which of them won.",
+                "type": "boolean"
+              },
+              "consumedBy": {
+                "description": "ConsumedBy records who read this source and what each of them got.\n\nConsumption hangs off the source rather than off each consumer because the\nconsumers do not all have somewhere to put it: a workflow step's status is\nworkflowv1alpha1.WorkflowStepStatus, owned by the workflow repo, which\nresolves a step's expressions through KubeVela's resolvers without knowing\nwhat a source is.",
+                "type": "array",
+                "items": {
+                  "description": "SourceConsumer records one reader of a source and the values it received.",
+                  "type": "object",
+                  "required": [
+                    "definitionKind",
+                    "name"
+                  ],
+                  "properties": {
+                    "cluster": {
+                      "description": "Cluster and Namespace place the read. The same binding resolves separately\nper cluster when its cache key varies by one, so two entries here may\nlegitimately hold different values, and an override policy can put the same\ncomponent in two namespaces of one cluster.",
+                      "type": "string"
+                    },
+                    "definitionKind": {
+                      "description": "DefinitionKind is the kind of definition that read it: component, trait,\nworkflowstep or policy.",
+                      "type": "string"
+                    },
+                    "name": {
+                      "description": "Name identifies the reader within its kind - the component, the step, the\npolicy. A trait is named \"\u003ccomponent\u003e/\u003ctrait\u003e\", since a trait has no\nidentity apart from the component it is attached to.",
+                      "type": "string"
+                    },
+                    "namespace": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "description": "Type is the reader's own definition type, e.g. \"webservice\", so a reader can\nbe understood without cross-referencing the spec.",
+                      "type": "string"
+                    },
+                    "values": {
+                      "description": "Values are what this reader took, each saying which source attribute was\nread and which of the reader's properties received it. A list rather than a\nmap because one source attribute can feed several properties, and one\nproperty can be assembled from several attributes -\n\"host: $(source.db.addr):$(source.db.port)\" is two values into one\nproperty, which a map cannot express.\n\nAttributes the definition marks sensitive, and any the binding's\nstatusPolicy masks, are redacted here exactly as they are elsewhere.",
+                      "type": "array",
+                      "items": {
+                        "description": "SourceValue is one value taken from a source: what was read and where it went.",
+                        "type": "object",
+                        "required": [
+                          "sourceAttr"
+                        ],
+                        "properties": {
+                          "property": {
+                            "description": "Property is the reader's property that received it, e.g. \"image\" or\n\"env[0].value\".",
+                            "type": "string"
+                          },
+                          "sourceAttr": {
+                            "description": "SourceAttr is the attribute of the source that was read, e.g. \"data.image\".",
+                            "type": "string"
+                          },
+                          "value": {
+                            "description": "Value is what was read, redacted where the attribute is sensitive or masked.\n\nSchemaless because a source value is whatever the source returns - a string,\na number, a list, a struct. RawExtension alone generates \"type: object\",\nwhich rejects every scalar and takes the whole status write down with it.",
+                            "x-kubernetes-preserve-unknown-fields": true
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "message": {
+                "description": "Message explains a result about the binding as a whole - most often why\nAutoUpdate is false on a binding that asked for true. A failure to resolve\nbelongs to the entry that failed, and is reported on that Resolution.",
+                "type": "string"
+              },
+              "name": {
+                "description": "Name is the spec.sources[] binding this reports on.",
+                "type": "string"
+              },
+              "phase": {
+                "description": "Phase is Resolved, Stale, Failed or Unused. Stale means a refresh failed and\nthe previous value is still being served, which is a working Application\nwith data that has stopped moving - the case a bare healthy/unhealthy cannot\nexpress.",
+                "type": "string"
+              },
+              "resolutions": {
+                "description": "Resolutions are the cache entries backing this binding.\n\nMore than one when the binding's cache key varies by something that varies -\nmost often the cluster, since a source keying on context.cluster resolves\nseparately in each. Collapsing them into a single config and expiry meant\nstatus named one entry when there were three, and named it arbitrarily.",
+                "type": "array",
+                "items": {
+                  "description": "SourceResolution is one stored entry backing a binding, and the state of it.\n\nKeyed by the storage key rather than by cluster because the key is what a\nresolution is. A source keyed on the cluster has an entry per cluster; one\nkeyed on the component has an entry per component within a single cluster; one\nkeyed on nothing has a single entry serving everything. Cluster is only ever\none of the things a key may vary by.",
+                  "type": "object",
+                  "properties": {
+                    "clusters": {
+                      "description": "Clusters this entry served, as context. Not the identity: a cache key may\nvary by namespace, appName, componentName or a label just as readily as by\ncluster, so two entries can serve one cluster and one entry can serve\nseveral.",
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "expiresAt": {
+                      "description": "ExpiresAt is the RFC3339 timestamp when this entry's value expires.",
+                      "type": "string"
+                    },
+                    "message": {
+                      "description": "Message carries the failure when this entry is Failed or Stale.",
+                      "type": "string"
+                    },
+                    "phase": {
+                      "description": "Phase is Resolved, Stale or Failed for this entry specifically. The binding's\nown Phase is the worst of these.",
+                      "type": "string"
+                    },
+                    "storageKey": {
+                      "description": "StorageKey identifies the entry, and is the name of the object holding it -\ninspect that directly to see when it last synced. Named for the storage.key\na SourceDefinition author writes and vela def show reports, rather than for\nthe store it happens to live in.",
+                      "type": "string"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "type": {
+                "description": "Type is the SourceDefinition that resolved it, carrying the pinned revision\nwhere one was requested, e.g. \"configmap@v2\".",
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
         "status": {
           "description": "ApplicationPhase is a label for the condition of an application at the current time",
           "type": "string"
@@ -797,6 +1041,32 @@
               "additionalProperties": false,
               "x-kubernetes-map-type": "atomic"
             },
+            "dependencies": {
+              "description": "Dependencies is what each workflow step waits on before it starts, whether\nnamed in its dependsOn or read by its expressions.",
+              "type": "array",
+              "items": {
+                "description": "WorkflowStepDependency is one step a workflow step waits on before it starts,\nand why. Its own type rather than the workflow engine's, so that this API does\nnot change with the engine's version.",
+                "type": "object",
+                "required": [
+                  "dependsOn",
+                  "source",
+                  "step"
+                ],
+                "properties": {
+                  "dependsOn": {
+                    "type": "string"
+                  },
+                  "source": {
+                    "description": "Source says why the step waits on DependsOn: dependsOn when the step names\nit in its dependsOn, expression when one of the step's expressions reads it.",
+                    "type": "string"
+                  },
+                  "step": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
             "endTime": {
               "type": "string",
               "format": "date-time",
@@ -810,6 +1080,42 @@
             },
             "mode": {
               "type": "string"
+            },
+            "ref": {
+              "description": "Ref is the Workflow spec.workflow.ref resolved to: the one in the Application's namespace,\nelse the shared one in the system namespace.",
+              "type": "object",
+              "properties": {
+                "apiVersion": {
+                  "description": "API version of the referent.",
+                  "type": "string"
+                },
+                "fieldPath": {
+                  "description": "If referring to a piece of an object instead of an entire object, this string\nshould contain a valid JSON/Go field access statement, such as desiredState.manifest.containers[2].\nFor example, if the object reference is to a container within a pod, this would take on a value like:\n\"spec.containers{name}\" (where \"name\" refers to the name of the container that triggered\nthe event) or if no container name is specified \"spec.containers[2]\" (container with\nindex 2 in this pod). This syntax is chosen only to have some well-defined way of\nreferencing a part of an object.",
+                  "type": "string"
+                },
+                "kind": {
+                  "description": "Kind of the referent.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds",
+                  "type": "string"
+                },
+                "name": {
+                  "description": "Name of the referent.\nMore info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names",
+                  "type": "string"
+                },
+                "namespace": {
+                  "description": "Namespace of the referent.\nMore info: https://kubernetes.io/docs/concepts/overview/working-with-objects/namespaces/",
+                  "type": "string"
+                },
+                "resourceVersion": {
+                  "description": "Specific resourceVersion to which this reference is made, if any.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#concurrency-control-and-consistency",
+                  "type": "string"
+                },
+                "uid": {
+                  "description": "UID of the referent.\nMore info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#uids",
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false,
+              "x-kubernetes-map-type": "atomic"
             },
             "startTime": {
               "type": "string",

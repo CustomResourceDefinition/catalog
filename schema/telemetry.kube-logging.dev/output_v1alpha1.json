@@ -28,7 +28,7 @@
                   "type": "string"
                 },
                 "secretRef": {
-                  "description": "SecretReference represents a Secret Reference. It has enough information to retrieve secret\nin any namespace",
+                  "description": "SecretRef must point to a secret in the output's own namespace; namespace may be omitted.",
                   "type": "object",
                   "properties": {
                     "name": {
@@ -53,7 +53,7 @@
               "type": "object",
               "properties": {
                 "secretRef": {
-                  "description": "SecretReference represents a Secret Reference. It has enough information to retrieve secret\nin any namespace",
+                  "description": "SecretRef must point to a secret in the output's own namespace; namespace may be omitted.",
                   "type": "object",
                   "properties": {
                     "name": {
@@ -127,25 +127,30 @@
                 "initial_interval": {
                   "description": "InitialInterval the time to wait after the first failure before retrying.\nSee time.ParseDuration for valid values.",
                   "type": "string",
-                  "format": "duration"
+                  "format": "duration",
+                  "pattern": "^(0|([0-9]+(\\.[0-9]+)?(ns|us|ms|s|m|h))+)$"
                 },
                 "max_elapsed_time": {
                   "description": "MaxElapsedTime is the maximum amount of time (including retries) spent trying to send a request/batch.\nOnce this value is reached, the data is discarded. If set to 0, the retries are never stopped.\nDefault value is 0 to ensure that the data is never discarded.\nSee time.ParseDuration for valid values.",
                   "type": "string",
-                  "format": "duration"
+                  "format": "duration",
+                  "pattern": "^(0|([0-9]+(\\.[0-9]+)?(ns|us|ms|s|m|h))+)$"
                 },
                 "max_interval": {
                   "description": "MaxInterval is the upper bound on backoff interval. Once this value is reached the delay between\nconsecutive retries will always be `MaxInterval`. See time.ParseDuration for valid values.",
                   "type": "string",
-                  "format": "duration"
+                  "format": "duration",
+                  "pattern": "^(0|([0-9]+(\\.[0-9]+)?(ns|us|ms|s|m|h))+)$"
                 },
                 "multiplier": {
-                  "description": "Multiplier is the value multiplied by the backoff interval bounds",
-                  "type": "string"
+                  "description": "Multiplier is the value multiplied by the backoff interval bounds\nIt is a number that is not negative.",
+                  "type": "string",
+                  "pattern": "^[0-9]+(\\.[0-9]+)?$"
                 },
                 "randomization_factor": {
-                  "description": "RandomizationFactor is a random factor used to calculate next backoffs\nRandomized interval = RetryInterval * (1 ± RandomizationFactor)",
-                  "type": "string"
+                  "description": "RandomizationFactor is a random factor used to calculate next backoffs\nRandomized interval = RetryInterval * (1 ± RandomizationFactor)\nIt is a number from 0 to 1.",
+                  "type": "string",
+                  "pattern": "^(0(\\.[0-9]+)?|1(\\.0+)?)$"
                 }
               },
               "additionalProperties": false
@@ -189,7 +194,8 @@
                 "retry_max_backoff": {
                   "description": "RetryMaxBackoff is the maximum backoff delay for the S3 client.\nSee time.ParseDuration for valid values. Default: 20s.",
                   "type": "string",
-                  "format": "duration"
+                  "format": "duration",
+                  "pattern": "^(0|([0-9]+(\\.[0-9]+)?(ns|us|ms|s|m|h))+)$"
                 },
                 "retry_mode": {
                   "description": "RetryMode for the S3 client. Supported values: `standard`, `adaptive`, `nop`.\nDefault: `standard`.",
@@ -253,11 +259,19 @@
                     "flush_timeout": {
                       "description": "FlushTimeout is the time after which a batch is sent regardless of size.\nMust be non-zero. Default: 200ms.",
                       "type": "string",
-                      "format": "duration"
+                      "format": "duration",
+                      "pattern": "^(0|([0-9]+(\\.[0-9]+)?(ns|us|ms|s|m|h))+)$",
+                      "x-kubernetes-validations": [
+                        {
+                          "rule": "self \u003e duration('0s')",
+                          "message": "must be greater than 0"
+                        }
+                      ]
                     },
                     "max_size": {
-                      "description": "MaxSize is the maximum batch size; enables splitting. Default: 0 (no limit).",
-                      "type": "integer"
+                      "description": "MaxSize is the maximum batch size; enables splitting. Default: 0 (no limit), or 5000000 for Elasticsearch.\nWhen it is not set and MinSize is above the default, MaxSize takes the value of MinSize.",
+                      "type": "integer",
+                      "minimum": 0
                     },
                     "metadata_keys": {
                       "description": "MetadataKeys partitions batches by client.Metadata keys.\nWhen empty, a single batcher is used.",
@@ -267,8 +281,9 @@
                       }
                     },
                     "min_size": {
-                      "description": "MinSize is the minimum number of items/bytes before a batch is sent. Default: 8192.",
-                      "type": "integer"
+                      "description": "MinSize is the minimum number of items/bytes before a batch is sent. Default: 8192, or 1000000 for Elasticsearch.\nWhen it is not set and MaxSize is below the default, MinSize takes the value of MaxSize.",
+                      "type": "integer",
+                      "minimum": 0
                     },
                     "sizer": {
                       "description": "Sizer defines how batch size is measured: \"items\" (default) or \"bytes\".",
@@ -279,7 +294,13 @@
                       ]
                     }
                   },
-                  "additionalProperties": false
+                  "additionalProperties": false,
+                  "x-kubernetes-validations": [
+                    {
+                      "rule": "!has(self.min_size) || !has(self.max_size) || self.max_size == 0 || self.min_size \u003c= self.max_size",
+                      "message": "max_size must not be below min_size"
+                    }
+                  ]
                 },
                 "block_on_overflow": {
                   "description": "BlockOnOverflow blocks the request until the queue has space when true,\notherwise rejects data immediately when the queue is full.\nDefault: false.",
@@ -287,11 +308,13 @@
                 },
                 "num_consumers": {
                   "description": "NumConsumers is the number of consumers from the queue. Defaults to 10.\nIf batching is enabled, a combined batch cannot contain more requests than the number of consumers.\nSo it's recommended to set higher number of consumers if batching is enabled.",
-                  "type": "integer"
+                  "type": "integer",
+                  "minimum": 1
                 },
                 "queue_size": {
                   "description": "QueueSize is the maximum size the queue can accept, measured in units defined by Sizer.\nDefault value is 1000.",
-                  "type": "integer"
+                  "type": "integer",
+                  "minimum": 1
                 },
                 "sizer": {
                   "description": "Sizer defines how the queue size and batching are measured.\nAvailable options: \"requests\" (default), \"items\", \"bytes\".",
@@ -312,7 +335,8 @@
             "timeout": {
               "description": "Timeout is the timeout for every attempt to send data to the backend.\nA zero timeout means no timeout. See time.ParseDuration for valid values.",
               "type": "string",
-              "format": "duration"
+              "format": "duration",
+              "pattern": "^(0|([0-9]+(\\.[0-9]+)?(ns|us|ms|s|m|h))+)$"
             }
           },
           "additionalProperties": false
@@ -334,22 +358,29 @@
               }
             },
             "send_batch_max_size": {
-              "description": "SendBatchMaxSize is the maximum size of a batch. It must be larger than SendBatchSize.\nLarger batches are split into smaller units.\nDefault value is 0, that means no maximum size.",
+              "description": "SendBatchMaxSize is the maximum size of a batch. It must not be smaller than SendBatchSize.\nLarger batches are split into smaller units.\nDefault value is 0, that means no maximum size.",
               "type": "integer",
               "format": "int32"
             },
             "send_batch_size": {
-              "description": "SendBatchSize is the size of a batch which after hit, will trigger it to be sent.\nWhen this is set to zero, the batch size is ignored and data will be sent immediately\nsubject to only send_batch_max_size.",
+              "description": "SendBatchSize is the size of a batch which after hit, will trigger it to be sent.\nWhen it is not set and SendBatchMaxSize is below the collector's default of 8192,\nSendBatchSize takes the value of SendBatchMaxSize.",
               "type": "integer",
               "format": "int32"
             },
             "timeout": {
               "description": "Timeout sets the time after which a batch will be sent regardless of size.\nWhen this is set to zero, batched data will be sent immediately.",
               "type": "string",
-              "format": "duration"
+              "format": "duration",
+              "pattern": "^(0|([0-9]+(\\.[0-9]+)?(ns|us|ms|s|m|h))+)$"
             }
           },
-          "additionalProperties": false
+          "additionalProperties": false,
+          "x-kubernetes-validations": [
+            {
+              "rule": "!has(self.send_batch_size) || !has(self.send_batch_max_size) || self.send_batch_max_size == 0 || self.send_batch_size \u003c= self.send_batch_max_size",
+              "message": "send_batch_max_size must not be below send_batch_size"
+            }
+          ]
         },
         "elasticsearch": {
           "type": "object",
@@ -368,7 +399,9 @@
               "properties": {
                 "interval": {
                   "description": "Interval to refresh node list. Set to 0 to disable.",
-                  "type": "string"
+                  "type": "string",
+                  "format": "duration",
+                  "pattern": "^(0|([0-9]+(\\.[0-9]+)?(ns|us|ms|s|m|h))+)$"
                 },
                 "on_start": {
                   "description": "OnStart queries ES for nodes on startup.",
@@ -389,16 +422,25 @@
               }
             },
             "flush": {
-              "description": "Flush settings for bulk indexing.",
+              "description": "Flush is applied as sending_queue.batch: interval as flush_timeout, bytes as max_size. Explicit batch settings win.",
               "type": "object",
               "properties": {
                 "bytes": {
                   "description": "Bytes threshold to trigger a flush.",
-                  "type": "integer"
+                  "type": "integer",
+                  "minimum": 0
                 },
                 "interval": {
                   "description": "Interval between flushes.",
-                  "type": "string"
+                  "type": "string",
+                  "format": "duration",
+                  "pattern": "^(0|([0-9]+(\\.[0-9]+)?(ns|us|ms|s|m|h))+)$",
+                  "x-kubernetes-validations": [
+                    {
+                      "rule": "self \u003e duration('0s')",
+                      "message": "must be greater than 0"
+                    }
+                  ]
                 }
               },
               "additionalProperties": false
@@ -408,11 +450,11 @@
               "type": "string"
             },
             "mapping": {
-              "description": "Mapping configures document mapping.",
+              "description": "Mapping is ignored. The collector dropped mapping::mode and writes documents in the otel mapping mode.",
               "type": "object",
               "properties": {
                 "mode": {
-                  "description": "Mode is the document mapping mode: \"none\", \"ecs\", \"otel\", \"raw\", \"bodymap\".",
+                  "description": "Mode is ignored, see Elasticsearch.Mapping.",
                   "type": "string",
                   "enum": [
                     "none",
@@ -430,8 +472,9 @@
               "type": "string"
             },
             "num_workers": {
-              "description": "NumWorkers is the number of workers for bulk indexing.",
-              "type": "integer"
+              "description": "NumWorkers is applied as sending_queue.num_consumers unless that is set.",
+              "type": "integer",
+              "minimum": 1
             },
             "password": {
               "description": "Password for HTTP Basic Authentication.",
@@ -451,15 +494,20 @@
                 },
                 "initial_interval": {
                   "description": "InitialInterval before first retry. Default: 100ms.",
-                  "type": "string"
+                  "type": "string",
+                  "format": "duration",
+                  "pattern": "^(0|([0-9]+(\\.[0-9]+)?(ns|us|ms|s|m|h))+)$"
                 },
                 "max_interval": {
                   "description": "MaxInterval upper bound on retry delay. Default: 1m.",
-                  "type": "string"
+                  "type": "string",
+                  "format": "duration",
+                  "pattern": "^(0|([0-9]+(\\.[0-9]+)?(ns|us|ms|s|m|h))+)$"
                 },
                 "max_retries": {
                   "description": "MaxRetries is the number of retries. Default: 2.",
-                  "type": "integer"
+                  "type": "integer",
+                  "minimum": 0
                 },
                 "retry_on_status": {
                   "description": "RetryOnStatus are HTTP status codes that trigger retries. Default: [429].",
@@ -482,11 +530,19 @@
                     "flush_timeout": {
                       "description": "FlushTimeout is the time after which a batch is sent regardless of size.\nMust be non-zero. Default: 200ms.",
                       "type": "string",
-                      "format": "duration"
+                      "format": "duration",
+                      "pattern": "^(0|([0-9]+(\\.[0-9]+)?(ns|us|ms|s|m|h))+)$",
+                      "x-kubernetes-validations": [
+                        {
+                          "rule": "self \u003e duration('0s')",
+                          "message": "must be greater than 0"
+                        }
+                      ]
                     },
                     "max_size": {
-                      "description": "MaxSize is the maximum batch size; enables splitting. Default: 0 (no limit).",
-                      "type": "integer"
+                      "description": "MaxSize is the maximum batch size; enables splitting. Default: 0 (no limit), or 5000000 for Elasticsearch.\nWhen it is not set and MinSize is above the default, MaxSize takes the value of MinSize.",
+                      "type": "integer",
+                      "minimum": 0
                     },
                     "metadata_keys": {
                       "description": "MetadataKeys partitions batches by client.Metadata keys.\nWhen empty, a single batcher is used.",
@@ -496,8 +552,9 @@
                       }
                     },
                     "min_size": {
-                      "description": "MinSize is the minimum number of items/bytes before a batch is sent. Default: 8192.",
-                      "type": "integer"
+                      "description": "MinSize is the minimum number of items/bytes before a batch is sent. Default: 8192, or 1000000 for Elasticsearch.\nWhen it is not set and MaxSize is below the default, MinSize takes the value of MaxSize.",
+                      "type": "integer",
+                      "minimum": 0
                     },
                     "sizer": {
                       "description": "Sizer defines how batch size is measured: \"items\" (default) or \"bytes\".",
@@ -508,7 +565,13 @@
                       ]
                     }
                   },
-                  "additionalProperties": false
+                  "additionalProperties": false,
+                  "x-kubernetes-validations": [
+                    {
+                      "rule": "!has(self.min_size) || !has(self.max_size) || self.max_size == 0 || self.min_size \u003c= self.max_size",
+                      "message": "max_size must not be below min_size"
+                    }
+                  ]
                 },
                 "block_on_overflow": {
                   "description": "BlockOnOverflow blocks the request until the queue has space when true,\notherwise rejects data immediately when the queue is full.\nDefault: false.",
@@ -516,11 +579,13 @@
                 },
                 "num_consumers": {
                   "description": "NumConsumers is the number of consumers from the queue. Defaults to 10.\nIf batching is enabled, a combined batch cannot contain more requests than the number of consumers.\nSo it's recommended to set higher number of consumers if batching is enabled.",
-                  "type": "integer"
+                  "type": "integer",
+                  "minimum": 1
                 },
                 "queue_size": {
                   "description": "QueueSize is the maximum size the queue can accept, measured in units defined by Sizer.\nDefault value is 1000.",
-                  "type": "integer"
+                  "type": "integer",
+                  "minimum": 1
                 },
                 "sizer": {
                   "description": "Sizer defines how the queue size and batching are measured.\nAvailable options: \"requests\" (default), \"items\", \"bytes\".",
@@ -603,7 +668,8 @@
                 "reload_interval": {
                   "description": "ReloadInterval specifies the duration after which the certificate will be reloaded.\nIf not set, it will never be reloaded (optional). See time.ParseDuration for valid values.",
                   "type": "string",
-                  "format": "duration"
+                  "format": "duration",
+                  "pattern": "^(0|([0-9]+(\\.[0-9]+)?(ns|us|ms|s|m|h))+)$"
                 },
                 "server_name_override": {
                   "description": "ServerName requested by client for virtual hosting.\nThis sets the ServerName in the TLSConfig. Please refer to\nhttps://godoc.org/crypto/tls#Config for more information. (optional)",
@@ -645,7 +711,8 @@
             "flush_interval": {
               "description": "FlushInterval is the duration between flushes.\nSee time.ParseDuration for valid values.",
               "type": "string",
-              "format": "duration"
+              "format": "duration",
+              "pattern": "^(0|([0-9]+(\\.[0-9]+)?(ns|us|ms|s|m|h))+)$"
             },
             "format": {
               "type": "string"
@@ -660,7 +727,8 @@
                 },
                 "max_open_files": {
                   "description": "MaxOpenFiles specifies the maximum number of open file descriptors for the output files.\nThe default is 100.",
-                  "type": "integer"
+                  "type": "integer",
+                  "minimum": 0
                 },
                 "resource_attribute": {
                   "description": "ResourceAttribute specifies the name of the resource attribute that\ncontains the path segment of the file to write to. The final path will be\nthe Path config value, with the * replaced with the value of this resource\nattribute. Default is \"fileexporter.path_segment\".",
@@ -670,7 +738,7 @@
               "additionalProperties": false
             },
             "path": {
-              "description": "Path of the file to write to. Path is relative to current directory.",
+              "description": "Path names the file to write. It is always placed in the output's own node directory,\n/var/lib/otelcol/file_exporter/\u003cnamespace\u003e/\u003cname\u003e, with \"/\" in the path replaced by \"_\".",
               "type": "string"
             },
             "rotation": {
@@ -683,15 +751,18 @@
                 },
                 "max_backups": {
                   "description": "MaxBackups is the maximum number of old log files to retain. The default\nis to 100 files.",
-                  "type": "integer"
+                  "type": "integer",
+                  "minimum": 0
                 },
                 "max_days": {
                   "description": "MaxDays is the maximum number of days to retain old log files based on the\ntimestamp encoded in their filename.  Note that a day is defined as 24\nhours and may not exactly correspond to calendar days due to daylight\nsavings, leap seconds, etc. The default is not to remove old log files\nbased on age.",
-                  "type": "integer"
+                  "type": "integer",
+                  "minimum": 0
                 },
                 "max_megabytes": {
                   "description": "MaxMegabytes is the maximum size in megabytes of the file before it gets\nrotated. It defaults to 100 megabytes.",
-                  "type": "integer"
+                  "type": "integer",
+                  "minimum": 0
                 }
               },
               "additionalProperties": false
@@ -713,7 +784,8 @@
             "connection_timeout": {
               "description": "Connection Timeout parameter configures `net.Dialer`.",
               "type": "string",
-              "format": "duration"
+              "format": "duration",
+              "pattern": "^(0|([0-9]+(\\.[0-9]+)?(ns|us|ms|s|m|h))+)$"
             },
             "default_labels_enabled": {
               "description": "DefaultLabelsEnabled is a map of default attributes to be added to each log record.",
@@ -767,25 +839,30 @@
                 "initial_interval": {
                   "description": "InitialInterval the time to wait after the first failure before retrying.\nSee time.ParseDuration for valid values.",
                   "type": "string",
-                  "format": "duration"
+                  "format": "duration",
+                  "pattern": "^(0|([0-9]+(\\.[0-9]+)?(ns|us|ms|s|m|h))+)$"
                 },
                 "max_elapsed_time": {
                   "description": "MaxElapsedTime is the maximum amount of time (including retries) spent trying to send a request/batch.\nOnce this value is reached, the data is discarded. If set to 0, the retries are never stopped.\nDefault value is 0 to ensure that the data is never discarded.\nSee time.ParseDuration for valid values.",
                   "type": "string",
-                  "format": "duration"
+                  "format": "duration",
+                  "pattern": "^(0|([0-9]+(\\.[0-9]+)?(ns|us|ms|s|m|h))+)$"
                 },
                 "max_interval": {
                   "description": "MaxInterval is the upper bound on backoff interval. Once this value is reached the delay between\nconsecutive retries will always be `MaxInterval`. See time.ParseDuration for valid values.",
                   "type": "string",
-                  "format": "duration"
+                  "format": "duration",
+                  "pattern": "^(0|([0-9]+(\\.[0-9]+)?(ns|us|ms|s|m|h))+)$"
                 },
                 "multiplier": {
-                  "description": "Multiplier is the value multiplied by the backoff interval bounds",
-                  "type": "string"
+                  "description": "Multiplier is the value multiplied by the backoff interval bounds\nIt is a number that is not negative.",
+                  "type": "string",
+                  "pattern": "^[0-9]+(\\.[0-9]+)?$"
                 },
                 "randomization_factor": {
-                  "description": "RandomizationFactor is a random factor used to calculate next backoffs\nRandomized interval = RetryInterval * (1 ± RandomizationFactor)",
-                  "type": "string"
+                  "description": "RandomizationFactor is a random factor used to calculate next backoffs\nRandomized interval = RetryInterval * (1 ± RandomizationFactor)\nIt is a number from 0 to 1.",
+                  "type": "string",
+                  "pattern": "^(0(\\.[0-9]+)?|1(\\.0+)?)$"
                 }
               },
               "additionalProperties": false
@@ -801,11 +878,19 @@
                     "flush_timeout": {
                       "description": "FlushTimeout is the time after which a batch is sent regardless of size.\nMust be non-zero. Default: 200ms.",
                       "type": "string",
-                      "format": "duration"
+                      "format": "duration",
+                      "pattern": "^(0|([0-9]+(\\.[0-9]+)?(ns|us|ms|s|m|h))+)$",
+                      "x-kubernetes-validations": [
+                        {
+                          "rule": "self \u003e duration('0s')",
+                          "message": "must be greater than 0"
+                        }
+                      ]
                     },
                     "max_size": {
-                      "description": "MaxSize is the maximum batch size; enables splitting. Default: 0 (no limit).",
-                      "type": "integer"
+                      "description": "MaxSize is the maximum batch size; enables splitting. Default: 0 (no limit), or 5000000 for Elasticsearch.\nWhen it is not set and MinSize is above the default, MaxSize takes the value of MinSize.",
+                      "type": "integer",
+                      "minimum": 0
                     },
                     "metadata_keys": {
                       "description": "MetadataKeys partitions batches by client.Metadata keys.\nWhen empty, a single batcher is used.",
@@ -815,8 +900,9 @@
                       }
                     },
                     "min_size": {
-                      "description": "MinSize is the minimum number of items/bytes before a batch is sent. Default: 8192.",
-                      "type": "integer"
+                      "description": "MinSize is the minimum number of items/bytes before a batch is sent. Default: 8192, or 1000000 for Elasticsearch.\nWhen it is not set and MaxSize is below the default, MinSize takes the value of MaxSize.",
+                      "type": "integer",
+                      "minimum": 0
                     },
                     "sizer": {
                       "description": "Sizer defines how batch size is measured: \"items\" (default) or \"bytes\".",
@@ -827,7 +913,13 @@
                       ]
                     }
                   },
-                  "additionalProperties": false
+                  "additionalProperties": false,
+                  "x-kubernetes-validations": [
+                    {
+                      "rule": "!has(self.min_size) || !has(self.max_size) || self.max_size == 0 || self.min_size \u003c= self.max_size",
+                      "message": "max_size must not be below min_size"
+                    }
+                  ]
                 },
                 "block_on_overflow": {
                   "description": "BlockOnOverflow blocks the request until the queue has space when true,\notherwise rejects data immediately when the queue is full.\nDefault: false.",
@@ -835,11 +927,13 @@
                 },
                 "num_consumers": {
                   "description": "NumConsumers is the number of consumers from the queue. Defaults to 10.\nIf batching is enabled, a combined batch cannot contain more requests than the number of consumers.\nSo it's recommended to set higher number of consumers if batching is enabled.",
-                  "type": "integer"
+                  "type": "integer",
+                  "minimum": 1
                 },
                 "queue_size": {
                   "description": "QueueSize is the maximum size the queue can accept, measured in units defined by Sizer.\nDefault value is 1000.",
-                  "type": "integer"
+                  "type": "integer",
+                  "minimum": 1
                 },
                 "sizer": {
                   "description": "Sizer defines how the queue size and batching are measured.\nAvailable options: \"requests\" (default), \"items\", \"bytes\".",
@@ -930,7 +1024,8 @@
                 "reload_interval": {
                   "description": "ReloadInterval specifies the duration after which the certificate will be reloaded.\nIf not set, it will never be reloaded (optional). See time.ParseDuration for valid values.",
                   "type": "string",
-                  "format": "duration"
+                  "format": "duration",
+                  "pattern": "^(0|([0-9]+(\\.[0-9]+)?(ns|us|ms|s|m|h))+)$"
                 },
                 "server_name_override": {
                   "description": "ServerName requested by client for virtual hosting.\nThis sets the ServerName in the TLSConfig. Please refer to\nhttps://godoc.org/crypto/tls#Config for more information. (optional)",
@@ -993,12 +1088,14 @@
                 "time": {
                   "description": "Time is the duration of inactivity after which the client pings the server.\nSee time.ParseDuration for valid values.",
                   "type": "string",
-                  "format": "duration"
+                  "format": "duration",
+                  "pattern": "^(0|([0-9]+(\\.[0-9]+)?(ns|us|ms|s|m|h))+)$"
                 },
                 "timeout": {
                   "description": "Timeout is the duration to wait for the ping ack before assuming the connection is dead.\nSee time.ParseDuration for valid values.",
                   "type": "string",
-                  "format": "duration"
+                  "format": "duration",
+                  "pattern": "^(0|([0-9]+(\\.[0-9]+)?(ns|us|ms|s|m|h))+)$"
                 }
               },
               "additionalProperties": false
@@ -1014,25 +1111,30 @@
                 "initial_interval": {
                   "description": "InitialInterval the time to wait after the first failure before retrying.\nSee time.ParseDuration for valid values.",
                   "type": "string",
-                  "format": "duration"
+                  "format": "duration",
+                  "pattern": "^(0|([0-9]+(\\.[0-9]+)?(ns|us|ms|s|m|h))+)$"
                 },
                 "max_elapsed_time": {
                   "description": "MaxElapsedTime is the maximum amount of time (including retries) spent trying to send a request/batch.\nOnce this value is reached, the data is discarded. If set to 0, the retries are never stopped.\nDefault value is 0 to ensure that the data is never discarded.\nSee time.ParseDuration for valid values.",
                   "type": "string",
-                  "format": "duration"
+                  "format": "duration",
+                  "pattern": "^(0|([0-9]+(\\.[0-9]+)?(ns|us|ms|s|m|h))+)$"
                 },
                 "max_interval": {
                   "description": "MaxInterval is the upper bound on backoff interval. Once this value is reached the delay between\nconsecutive retries will always be `MaxInterval`. See time.ParseDuration for valid values.",
                   "type": "string",
-                  "format": "duration"
+                  "format": "duration",
+                  "pattern": "^(0|([0-9]+(\\.[0-9]+)?(ns|us|ms|s|m|h))+)$"
                 },
                 "multiplier": {
-                  "description": "Multiplier is the value multiplied by the backoff interval bounds",
-                  "type": "string"
+                  "description": "Multiplier is the value multiplied by the backoff interval bounds\nIt is a number that is not negative.",
+                  "type": "string",
+                  "pattern": "^[0-9]+(\\.[0-9]+)?$"
                 },
                 "randomization_factor": {
-                  "description": "RandomizationFactor is a random factor used to calculate next backoffs\nRandomized interval = RetryInterval * (1 ± RandomizationFactor)",
-                  "type": "string"
+                  "description": "RandomizationFactor is a random factor used to calculate next backoffs\nRandomized interval = RetryInterval * (1 ± RandomizationFactor)\nIt is a number from 0 to 1.",
+                  "type": "string",
+                  "pattern": "^(0(\\.[0-9]+)?|1(\\.0+)?)$"
                 }
               },
               "additionalProperties": false
@@ -1048,11 +1150,19 @@
                     "flush_timeout": {
                       "description": "FlushTimeout is the time after which a batch is sent regardless of size.\nMust be non-zero. Default: 200ms.",
                       "type": "string",
-                      "format": "duration"
+                      "format": "duration",
+                      "pattern": "^(0|([0-9]+(\\.[0-9]+)?(ns|us|ms|s|m|h))+)$",
+                      "x-kubernetes-validations": [
+                        {
+                          "rule": "self \u003e duration('0s')",
+                          "message": "must be greater than 0"
+                        }
+                      ]
                     },
                     "max_size": {
-                      "description": "MaxSize is the maximum batch size; enables splitting. Default: 0 (no limit).",
-                      "type": "integer"
+                      "description": "MaxSize is the maximum batch size; enables splitting. Default: 0 (no limit), or 5000000 for Elasticsearch.\nWhen it is not set and MinSize is above the default, MaxSize takes the value of MinSize.",
+                      "type": "integer",
+                      "minimum": 0
                     },
                     "metadata_keys": {
                       "description": "MetadataKeys partitions batches by client.Metadata keys.\nWhen empty, a single batcher is used.",
@@ -1062,8 +1172,9 @@
                       }
                     },
                     "min_size": {
-                      "description": "MinSize is the minimum number of items/bytes before a batch is sent. Default: 8192.",
-                      "type": "integer"
+                      "description": "MinSize is the minimum number of items/bytes before a batch is sent. Default: 8192, or 1000000 for Elasticsearch.\nWhen it is not set and MaxSize is below the default, MinSize takes the value of MaxSize.",
+                      "type": "integer",
+                      "minimum": 0
                     },
                     "sizer": {
                       "description": "Sizer defines how batch size is measured: \"items\" (default) or \"bytes\".",
@@ -1074,7 +1185,13 @@
                       ]
                     }
                   },
-                  "additionalProperties": false
+                  "additionalProperties": false,
+                  "x-kubernetes-validations": [
+                    {
+                      "rule": "!has(self.min_size) || !has(self.max_size) || self.max_size == 0 || self.min_size \u003c= self.max_size",
+                      "message": "max_size must not be below min_size"
+                    }
+                  ]
                 },
                 "block_on_overflow": {
                   "description": "BlockOnOverflow blocks the request until the queue has space when true,\notherwise rejects data immediately when the queue is full.\nDefault: false.",
@@ -1082,11 +1199,13 @@
                 },
                 "num_consumers": {
                   "description": "NumConsumers is the number of consumers from the queue. Defaults to 10.\nIf batching is enabled, a combined batch cannot contain more requests than the number of consumers.\nSo it's recommended to set higher number of consumers if batching is enabled.",
-                  "type": "integer"
+                  "type": "integer",
+                  "minimum": 1
                 },
                 "queue_size": {
                   "description": "QueueSize is the maximum size the queue can accept, measured in units defined by Sizer.\nDefault value is 1000.",
-                  "type": "integer"
+                  "type": "integer",
+                  "minimum": 1
                 },
                 "sizer": {
                   "description": "Sizer defines how the queue size and batching are measured.\nAvailable options: \"requests\" (default), \"items\", \"bytes\".",
@@ -1107,7 +1226,8 @@
             "timeout": {
               "description": "Timeout is the timeout for every attempt to send data to the backend.\nA zero timeout means no timeout. See time.ParseDuration for valid values.",
               "type": "string",
-              "format": "duration"
+              "format": "duration",
+              "pattern": "^(0|([0-9]+(\\.[0-9]+)?(ns|us|ms|s|m|h))+)$"
             },
             "tls": {
               "description": "TLSSetting struct exposes TLS client configuration.",
@@ -1174,7 +1294,8 @@
                 "reload_interval": {
                   "description": "ReloadInterval specifies the duration after which the certificate will be reloaded.\nIf not set, it will never be reloaded (optional). See time.ParseDuration for valid values.",
                   "type": "string",
-                  "format": "duration"
+                  "format": "duration",
+                  "pattern": "^(0|([0-9]+(\\.[0-9]+)?(ns|us|ms|s|m|h))+)$"
                 },
                 "server_name_override": {
                   "description": "ServerName requested by client for virtual hosting.\nThis sets the ServerName in the TLSConfig. Please refer to\nhttps://godoc.org/crypto/tls#Config for more information. (optional)",
@@ -1260,17 +1381,20 @@
             "http2_ping_timeout": {
               "description": "HTTP2PingTimeout if there's no response to the ping within the configured value, the connection will be closed.\nIf not set or set to 0, it defaults to 15s. See time.ParseDuration for valid values.",
               "type": "string",
-              "format": "duration"
+              "format": "duration",
+              "pattern": "^(0|([0-9]+(\\.[0-9]+)?(ns|us|ms|s|m|h))+)$"
             },
             "http2_read_idle_timeout": {
               "description": "HTTP2ReadIdleTimeout if the connection has been idle for the configured value send a ping frame for health check.\n0s means no health check will be performed. See time.ParseDuration for valid values.",
               "type": "string",
-              "format": "duration"
+              "format": "duration",
+              "pattern": "^(0|([0-9]+(\\.[0-9]+)?(ns|us|ms|s|m|h))+)$"
             },
             "idle_conn_timeout": {
               "description": "IdleConnTimeout is the maximum amount of time a connection will remain open before closing itself.\nBy default, it is set to [http.DefaultTransport.IdleConnTimeout]. See time.ParseDuration for valid values.",
               "type": "string",
-              "format": "duration"
+              "format": "duration",
+              "pattern": "^(0|([0-9]+(\\.[0-9]+)?(ns|us|ms|s|m|h))+)$"
             },
             "max_conns_per_host": {
               "description": "MaxConnsPerHost limits the total number of connections per host, including connections in the dialing,\nactive, and idle states.\nBy default, it is set to [http.DefaultTransport.MaxConnsPerHost].",
@@ -1299,25 +1423,30 @@
                 "initial_interval": {
                   "description": "InitialInterval the time to wait after the first failure before retrying.\nSee time.ParseDuration for valid values.",
                   "type": "string",
-                  "format": "duration"
+                  "format": "duration",
+                  "pattern": "^(0|([0-9]+(\\.[0-9]+)?(ns|us|ms|s|m|h))+)$"
                 },
                 "max_elapsed_time": {
                   "description": "MaxElapsedTime is the maximum amount of time (including retries) spent trying to send a request/batch.\nOnce this value is reached, the data is discarded. If set to 0, the retries are never stopped.\nDefault value is 0 to ensure that the data is never discarded.\nSee time.ParseDuration for valid values.",
                   "type": "string",
-                  "format": "duration"
+                  "format": "duration",
+                  "pattern": "^(0|([0-9]+(\\.[0-9]+)?(ns|us|ms|s|m|h))+)$"
                 },
                 "max_interval": {
                   "description": "MaxInterval is the upper bound on backoff interval. Once this value is reached the delay between\nconsecutive retries will always be `MaxInterval`. See time.ParseDuration for valid values.",
                   "type": "string",
-                  "format": "duration"
+                  "format": "duration",
+                  "pattern": "^(0|([0-9]+(\\.[0-9]+)?(ns|us|ms|s|m|h))+)$"
                 },
                 "multiplier": {
-                  "description": "Multiplier is the value multiplied by the backoff interval bounds",
-                  "type": "string"
+                  "description": "Multiplier is the value multiplied by the backoff interval bounds\nIt is a number that is not negative.",
+                  "type": "string",
+                  "pattern": "^[0-9]+(\\.[0-9]+)?$"
                 },
                 "randomization_factor": {
-                  "description": "RandomizationFactor is a random factor used to calculate next backoffs\nRandomized interval = RetryInterval * (1 ± RandomizationFactor)",
-                  "type": "string"
+                  "description": "RandomizationFactor is a random factor used to calculate next backoffs\nRandomized interval = RetryInterval * (1 ± RandomizationFactor)\nIt is a number from 0 to 1.",
+                  "type": "string",
+                  "pattern": "^(0(\\.[0-9]+)?|1(\\.0+)?)$"
                 }
               },
               "additionalProperties": false
@@ -1333,11 +1462,19 @@
                     "flush_timeout": {
                       "description": "FlushTimeout is the time after which a batch is sent regardless of size.\nMust be non-zero. Default: 200ms.",
                       "type": "string",
-                      "format": "duration"
+                      "format": "duration",
+                      "pattern": "^(0|([0-9]+(\\.[0-9]+)?(ns|us|ms|s|m|h))+)$",
+                      "x-kubernetes-validations": [
+                        {
+                          "rule": "self \u003e duration('0s')",
+                          "message": "must be greater than 0"
+                        }
+                      ]
                     },
                     "max_size": {
-                      "description": "MaxSize is the maximum batch size; enables splitting. Default: 0 (no limit).",
-                      "type": "integer"
+                      "description": "MaxSize is the maximum batch size; enables splitting. Default: 0 (no limit), or 5000000 for Elasticsearch.\nWhen it is not set and MinSize is above the default, MaxSize takes the value of MinSize.",
+                      "type": "integer",
+                      "minimum": 0
                     },
                     "metadata_keys": {
                       "description": "MetadataKeys partitions batches by client.Metadata keys.\nWhen empty, a single batcher is used.",
@@ -1347,8 +1484,9 @@
                       }
                     },
                     "min_size": {
-                      "description": "MinSize is the minimum number of items/bytes before a batch is sent. Default: 8192.",
-                      "type": "integer"
+                      "description": "MinSize is the minimum number of items/bytes before a batch is sent. Default: 8192, or 1000000 for Elasticsearch.\nWhen it is not set and MaxSize is below the default, MinSize takes the value of MaxSize.",
+                      "type": "integer",
+                      "minimum": 0
                     },
                     "sizer": {
                       "description": "Sizer defines how batch size is measured: \"items\" (default) or \"bytes\".",
@@ -1359,7 +1497,13 @@
                       ]
                     }
                   },
-                  "additionalProperties": false
+                  "additionalProperties": false,
+                  "x-kubernetes-validations": [
+                    {
+                      "rule": "!has(self.min_size) || !has(self.max_size) || self.max_size == 0 || self.min_size \u003c= self.max_size",
+                      "message": "max_size must not be below min_size"
+                    }
+                  ]
                 },
                 "block_on_overflow": {
                   "description": "BlockOnOverflow blocks the request until the queue has space when true,\notherwise rejects data immediately when the queue is full.\nDefault: false.",
@@ -1367,11 +1511,13 @@
                 },
                 "num_consumers": {
                   "description": "NumConsumers is the number of consumers from the queue. Defaults to 10.\nIf batching is enabled, a combined batch cannot contain more requests than the number of consumers.\nSo it's recommended to set higher number of consumers if batching is enabled.",
-                  "type": "integer"
+                  "type": "integer",
+                  "minimum": 1
                 },
                 "queue_size": {
                   "description": "QueueSize is the maximum size the queue can accept, measured in units defined by Sizer.\nDefault value is 1000.",
-                  "type": "integer"
+                  "type": "integer",
+                  "minimum": 1
                 },
                 "sizer": {
                   "description": "Sizer defines how the queue size and batching are measured.\nAvailable options: \"requests\" (default), \"items\", \"bytes\".",
@@ -1392,7 +1538,8 @@
             "timeout": {
               "description": "Timeout parameter configures `http.Client.Timeout`.\nDefault is 0 (unlimited). See time.ParseDuration for valid values.",
               "type": "string",
-              "format": "duration"
+              "format": "duration",
+              "pattern": "^(0|([0-9]+(\\.[0-9]+)?(ns|us|ms|s|m|h))+)$"
             },
             "tls": {
               "description": "TLSSetting struct exposes TLS client configuration.",
@@ -1459,7 +1606,8 @@
                 "reload_interval": {
                   "description": "ReloadInterval specifies the duration after which the certificate will be reloaded.\nIf not set, it will never be reloaded (optional). See time.ParseDuration for valid values.",
                   "type": "string",
-                  "format": "duration"
+                  "format": "duration",
+                  "pattern": "^(0|([0-9]+(\\.[0-9]+)?(ns|us|ms|s|m|h))+)$"
                 },
                 "server_name_override": {
                   "description": "ServerName requested by client for virtual hosting.\nThis sets the ServerName in the TLSConfig. Please refer to\nhttps://godoc.org/crypto/tls#Config for more information. (optional)",

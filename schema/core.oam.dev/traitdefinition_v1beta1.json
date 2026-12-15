@@ -17,6 +17,22 @@
       "description": "A TraitDefinitionSpec defines the desired state of a TraitDefinition.",
       "type": "object",
       "properties": {
+        "abstract": {
+          "description": "Abstract marks this definition as one that may only be extended, never\nnamed directly by an Application. A base that applies a platform's rules\nis not something to use as-is, and saying so here is what makes the\ndefinitions built on it the only way through.\n\nIt is not inherited: a definition that extends an abstract one is usable\nunless it marks itself abstract too.",
+          "type": "boolean"
+        },
+        "apiVersion": {
+          "description": "APIVersion is the API line of the crate this definition belongs to, for\nexample \"v1\" or \"v1beta2\". Set it together with crate, or leave both empty.",
+          "type": "string",
+          "pattern": "^v\\d+(alpha\\d+|beta\\d+)?$"
+        },
+        "appliesToComponents": {
+          "description": "AppliesToComponents lists the ComponentDefinitions this trait may be\nattached to. A component counts when its type as written, the definition\nthat type resolves to (such as one that replaces it), or a definition it\nextends is listed. Entries are definition names or crate references,\nwithout an \"@vN\" revision; kit/v1/bucket and kit-v1-bucket name the same\ndefinition. Traits that omit this field apply to any component. When both\nthis and appliesToWorkloads are set, a component has to satisfy both.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "appliesToWorkloads": {
           "description": "AppliesToWorkloads specifies the list of workload kinds this trait\napplies to. Workload kinds are specified in resource.group/version format,\ne.g. server.core.oam.dev/v1alpha2. Traits that omit this field apply to\nall workload kinds.",
           "type": "array",
@@ -34,6 +50,10 @@
         "controlPlaneOnly": {
           "description": "ControlPlaneOnly defines which cluster is dispatched to",
           "type": "boolean"
+        },
+        "crate": {
+          "description": "Crate names the crate this definition was published in, for example\n\"s3\". It identifies a versioned definition on the spec itself, not only\nthrough labels. Set it together with apiVersion, or leave both empty.",
+          "type": "string"
         },
         "definitionRef": {
           "description": "Reference to the CustomResourceDefinition that defines this trait kind.",
@@ -53,6 +73,10 @@
           },
           "additionalProperties": false
         },
+        "extends": {
+          "description": "Extends names a TraitDefinition this one builds on. The parent renders\nwith the parameters this definition's template passes it in its `$super`\nblock; this definition declares parameters of its own and does not\ninherit the parent's. It adds to what the parent renders and never\nchanges it: its patch, patchOutputs, outputs and processing merge onto\nthe parent's, and a field the parent set is changed only through\n`$super`. One of the parent's outputs may be left out with\n`$inherit: {outputs: {\u003cname\u003e: false}}`, and one of its patchOutputs with\n`$inherit: {patchOutputs: {\u003cname\u003e: false}}`, unless the parent marks it\n`+required`, and a field the parent marks `+final` takes no additions.\n\nA DefinitionRevision may be named to pin the parent, as in \"gateway@v2\";\nan unqualified name tracks whatever is current. The ancestors a render\nresolved are recorded in the ApplicationRevision, so an application keeps\nrendering the same way after a parent changes.",
+          "type": "string"
+        },
         "extension": {
           "description": "Extension is used for extension needs by OAM platform builders",
           "type": "object",
@@ -65,6 +89,144 @@
         "podDisruptive": {
           "description": "PodDisruptive indicates that this trait is disruptive to the pod: applying or\nupdating it should cause the workload's pods to restart. If the trait's CUE\ntemplate patches the workload's pod template directly (`patch:` on\n`spec.template`), the restart happens automatically via the normal Kubernetes\nrollout mechanism and this field is not required.\n\nIf the trait instead renders separate objects via `outputs:` (e.g. a ConfigMap\nconsumed by the workload), set this to true so KubeVela stamps a content hash of\nthe trait's rendered output onto the workload's pod template annotations\n(`app.oam.dev/trait-restart-hash-\u003ctraitType\u003e`). This causes the pod template to\nchange whenever the trait's applied configuration changes, which in turn causes\nthe owning controller (Deployment/StatefulSet/CloneSet/...) to roll the pods.\nWorkloads without a `spec.template` (e.g. a bare Service) are unaffected.",
           "type": "boolean"
+        },
+        "restrictions": {
+          "description": "Restrictions limits where this definition may be used. Absent or empty means\nusable anywhere. A non-empty block overrides the\ndefinition.oam.dev/restrict-namespaces annotation.",
+          "type": "object",
+          "properties": {
+            "namespaceSelector": {
+              "description": "NamespaceSelector selects those namespaces by label instead, for membership\nthat is not a naming convention. An empty selector matches every namespace;\nleave the field unset to express no opinion.\n\nAnyone who can label a namespace can bring it into scope, which a name glob\ndoes not allow without the right to create namespaces.",
+              "type": "object",
+              "properties": {
+                "matchExpressions": {
+                  "description": "matchExpressions is a list of label selector requirements. The requirements are ANDed.",
+                  "type": "array",
+                  "items": {
+                    "description": "A label selector requirement is a selector that contains values, a key, and an operator that\nrelates the key and values.",
+                    "type": "object",
+                    "required": [
+                      "key",
+                      "operator"
+                    ],
+                    "properties": {
+                      "key": {
+                        "description": "key is the label key that the selector applies to.",
+                        "type": "string"
+                      },
+                      "operator": {
+                        "description": "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.",
+                        "type": "string"
+                      },
+                      "values": {
+                        "description": "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.",
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "x-kubernetes-list-type": "atomic"
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "x-kubernetes-list-type": "atomic"
+                },
+                "matchLabels": {
+                  "description": "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.",
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                }
+              },
+              "additionalProperties": false,
+              "x-kubernetes-map-type": "atomic"
+            },
+            "namespaces": {
+              "description": "Namespaces are the namespaces whose Applications may use this definition, as\nnames or globs (\"tenant-*\", matched with path.Match).",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "quota": {
+              "description": "Quota limits how many uses of this definition one namespace may contain. The\nfirst entry matching the namespace applies, so an entry with no matcher reads\nas the default and belongs last. Absent or empty means unlimited.\n\nOnly ComponentDefinition and TraitDefinition are counted, and a quota on any\nother kind is rejected when the definition is written. A namespace\naccumulates components and the traits on them; a policy, workflow step or\nsource is part of how one Application is assembled.\n\nThe system namespace is never subject to a quota: addons install their own\nApplications there using these definitions.",
+              "type": "array",
+              "items": {
+                "description": "NamespaceQuota caps how many uses of a definition the namespaces it matches may\ncontain. Its matcher fields carry the same meaning as the ones on\nDefinitionRestrictions, and an entry with neither matches every namespace.\n\nWarn and Limit are both optional, and at least one must be set. Warn alone never\nrefuses, which is how a quota is introduced before it is enforced.",
+                "type": "object",
+                "properties": {
+                  "limit": {
+                    "description": "Limit is the most uses of this definition the namespace may contain. Omit to\nwarn without ever refusing; zero forbids the type outright.",
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  },
+                  "namespaceSelector": {
+                    "description": "NamespaceSelector selects those namespaces by label instead. It and\nNamespaces are alternatives, so either one matching selects the entry.",
+                    "type": "object",
+                    "properties": {
+                      "matchExpressions": {
+                        "description": "matchExpressions is a list of label selector requirements. The requirements are ANDed.",
+                        "type": "array",
+                        "items": {
+                          "description": "A label selector requirement is a selector that contains values, a key, and an operator that\nrelates the key and values.",
+                          "type": "object",
+                          "required": [
+                            "key",
+                            "operator"
+                          ],
+                          "properties": {
+                            "key": {
+                              "description": "key is the label key that the selector applies to.",
+                              "type": "string"
+                            },
+                            "operator": {
+                              "description": "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.",
+                              "type": "string"
+                            },
+                            "values": {
+                              "description": "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.",
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              },
+                              "x-kubernetes-list-type": "atomic"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "x-kubernetes-list-type": "atomic"
+                      },
+                      "matchLabels": {
+                        "description": "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.",
+                        "type": "object",
+                        "additionalProperties": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "additionalProperties": false,
+                    "x-kubernetes-map-type": "atomic"
+                  },
+                  "namespaces": {
+                    "description": "Namespaces are the namespaces this entry applies to, as names or globs\n(\"tenant-*\", matched with path.Match). Leave both matchers unset to make the\nentry the default.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "warn": {
+                    "description": "Warn is the count at or above which the Application is admitted with a\nwarning.",
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          },
+          "additionalProperties": false
         },
         "revisionEnabled": {
           "description": "Revision indicates whether a trait is aware of component revision",
