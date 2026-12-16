@@ -339,6 +339,53 @@
           },
           "additionalProperties": false
         },
+        "pluginSecretFrom": {
+          "description": "PluginSecretFrom names entries of the host's `pluginSecrets` (its\nplugin-backed `secrets:` catalog) that this Workload receives through\nits components' `wasmcloud:secrets` imports (served by the built-in\n`wasmcloud-secrets` plugin). No `wasmcloud:secrets` `hostInterfaces`\nentry is required: each component's own WIT imports determine whether it\nreceives opaque handles (`store` / `secret`) and whether it can read\nthem (`reveal`).\n\nEntries bound by any other host plugin stay reserved for host plugins\nand cannot be referenced here. This cannot select workload identities or\nhost-only broker credentials.\n\nEach time it binds the Workload, the host checks the entry's `workloads`\ngrant, then asks the entry's plugin for the values through\n`wasmcloud:host/secret-source`. The values never pass through the\noperator or a Kubernetes Secret. Only a host that advertises support is\nchosen for a Workload that sets this; when host groups declare different\n`pluginSecrets` catalogs, use `hostSelector` to target a group that\nserves the referenced entries.",
+          "type": "array",
+          "items": {
+            "description": "PluginSecretReference names an entry of the host's `pluginSecrets`.",
+            "type": "object",
+            "required": [
+              "name"
+            ],
+            "properties": {
+              "keys": {
+                "description": "Keys selects the entry's keys this Workload takes. Unset takes every\nkey of the entry under its own name.",
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "description": "PluginSecretKey selects one key of a `pluginSecrets` entry.",
+                  "type": "object",
+                  "required": [
+                    "key"
+                  ],
+                  "properties": {
+                    "as": {
+                      "description": "As is the config key the value is delivered under. Defaults to Key.",
+                      "type": "string"
+                    },
+                    "key": {
+                      "description": "Key is the entry's key.",
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "name": {
+                "description": "Name of the `pluginSecrets` entry.",
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "additionalProperties": false
+          },
+          "x-kubernetes-list-map-keys": [
+            "name"
+          ],
+          "x-kubernetes-list-type": "map"
+        },
         "service": {
           "description": "WorkloadService represents a long-running service that is part of the workload.\nIt is also sometimes referred to as a \"sidecar\" and is optional.\nA Service differs from a Component in that it is long-running and represents the Workload's \"localhost\".\nServices can bind to TCP \u0026 UDP ports, which are accessible by Components within the same workload via \"localhost\" or \"127.0.0.1\".\nServices export a single WIT interface, shaped as wasi:cli/run.\nServices can import interfaces from any Component within the same workload, or from the Host.",
           "type": "object",
@@ -480,6 +527,59 @@
             "maxRestarts": {
               "type": "integer",
               "format": "int32"
+            },
+            "ports": {
+              "description": "Ports this service listens on, and which of them the host publishes.",
+              "type": "array",
+              "items": {
+                "description": "ServicePort is a port a workload's service listens on inside the workload's\nvirtual network, and whether the host exposes it on a real address.",
+                "type": "object",
+                "required": [
+                  "name",
+                  "port"
+                ],
+                "properties": {
+                  "name": {
+                    "description": "Name identifies this port within the workload. It appears in logs and in\nthe error when two declarations claim the same real port.",
+                    "type": "string",
+                    "maxLength": 63,
+                    "pattern": "^[a-z0-9][a-z0-9-]*$"
+                  },
+                  "port": {
+                    "description": "Port is what the service binds on 127.0.0.1 inside its virtual network.",
+                    "type": "integer",
+                    "format": "int32",
+                    "maximum": 65535,
+                    "minimum": 1
+                  },
+                  "protocol": {
+                    "description": "Protocol is TCP (the default) or UDP. A UDP port may be declared, so the\nworkload's own components reach it, but it cannot be published.",
+                    "type": "string",
+                    "enum": [
+                      "TCP",
+                      "UDP"
+                    ]
+                  },
+                  "publish": {
+                    "description": "Publish is the real port the host binds, splicing accepted connections\ninto the service's listener. The service keeps binding 127.0.0.1:Port.\nAbsent declares the port without exposing it. Needs a TCP port and a\nhost with publishing enabled (the chart's networking.publishPorts).\n\nA published service is reachable by every co-tenant on the machine\nunless the host enforces socket egress.",
+                    "type": "integer",
+                    "format": "int32",
+                    "maximum": 65535,
+                    "minimum": 1
+                  }
+                },
+                "additionalProperties": false,
+                "x-kubernetes-validations": [
+                  {
+                    "rule": "!(has(self.publish) \u0026\u0026 has(self.protocol) \u0026\u0026 self.protocol == 'UDP')",
+                    "message": "a UDP port cannot be published"
+                  }
+                ]
+              },
+              "x-kubernetes-list-map-keys": [
+                "name"
+              ],
+              "x-kubernetes-list-type": "map"
             }
           },
           "additionalProperties": false
