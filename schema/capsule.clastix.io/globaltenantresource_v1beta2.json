@@ -21,8 +21,7 @@
       "type": "object",
       "required": [
         "resources",
-        "resyncPeriod",
-        "settings"
+        "resyncPeriod"
       ],
       "properties": {
         "cordoned": {
@@ -49,6 +48,71 @@
             },
             "additionalProperties": false
           }
+        },
+        "healthChecks": {
+          "description": "HealthChecks optionally requires applied targets to become healthy before Ready.\nOmitted health checks preserve apply-only readiness and perform no health reads.",
+          "type": "object",
+          "properties": {
+            "expressions": {
+              "description": "Expressions override kstatus for the specified API groups and kinds.\nExpressions receive object and its top-level fields (metadata, spec, status).\nEvaluated in order: inProgress, failed, current. Requires wait: true.",
+              "type": "array",
+              "maxItems": 32,
+              "items": {
+                "type": "object",
+                "required": [
+                  "apiVersion",
+                  "current",
+                  "kind"
+                ],
+                "properties": {
+                  "apiVersion": {
+                    "description": "APIVersion identifies the API group; the served version is ignored when matching.",
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "current": {
+                    "description": "Current returns true when the target is healthy.",
+                    "type": "string",
+                    "maxLength": 4096,
+                    "minLength": 1
+                  },
+                  "failed": {
+                    "description": "Failed returns true on a failed rollout.",
+                    "type": "string",
+                    "maxLength": 4096
+                  },
+                  "inProgress": {
+                    "description": "InProgress returns true while reconciliation is ongoing.",
+                    "type": "string",
+                    "maxLength": 4096
+                  },
+                  "kind": {
+                    "description": "Kind identifies the kind whose status is evaluated.",
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z][A-Za-z0-9]*$"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "x-kubernetes-list-type": "atomic"
+            },
+            "timeout": {
+              "description": "Timeout bounds an incomplete rollout across retries and leader changes.\nDefaults to five minutes. A completed rollout can start a new assessment.",
+              "type": "string",
+              "x-kubernetes-validations": [
+                {
+                  "rule": "duration(self) \u003e duration('0s') \u0026\u0026 duration(self) \u003c= duration('1h')",
+                  "message": "healthChecks.timeout must be positive and at most one hour"
+                }
+              ]
+            },
+            "wait": {
+              "description": "Wait requires successfully applied targets to pass health checks before Ready.\nOmitted or false preserves apply-only readiness and performs no health reads.",
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
         },
         "pruningOnDelete": {
           "description": "When the replicated resource manifest is deleted, all the objects replicated so far will be automatically deleted.\nDisable this to keep replicated resources although the deletion of the replication manifest.\n\nDeprecated: use resources[].policy.deletion instead. Retained for blocks without a policy.",
@@ -485,6 +549,235 @@
           },
           "additionalProperties": false,
           "x-kubernetes-map-type": "atomic"
+        },
+        "triggerMinInterval": {
+          "description": "TriggerMinInterval bounds triggered reconciliation frequency across all triggers\non this resource. Events within the interval coalesce into one pending reconcile.\nSpec changes, deletion, manual requests, and periodic resyncs retain their behavior.",
+          "type": "string",
+          "default": "10s",
+          "x-kubernetes-validations": [
+            {
+              "rule": "duration(self) \u003e= duration('1s') \u0026\u0026 duration(self) \u003c= duration('24h')",
+              "message": "triggerMinInterval must be between 1s and 24h"
+            }
+          ]
+        },
+        "triggers": {
+          "description": "Triggers request reconciliation on observed namespaced resource changes.\nCapsule-managed resources never trigger reconciliation. Delivery is best effort;\nbounded watch memory may skip large objects or updates without a retained old state.\nresyncPeriod remains the recovery mechanism for missed events.",
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "description": "TenantResourceTrigger requests best-effort reconciliation on observed resource changes.\nResource behavior and replication destinations remain defined by resources.",
+            "type": "object",
+            "required": [
+              "name"
+            ],
+            "properties": {
+              "apiGroups": {
+                "description": "APIGroups selects explicit API groups. Use \"\" for the core API group.\nWildcards are unsupported.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "x-kubernetes-list-type": "atomic"
+              },
+              "apiVersions": {
+                "description": "APIVersions selects explicit API versions, such as \"v1\". Wildcards are unsupported.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "x-kubernetes-list-type": "atomic"
+              },
+              "audience": {
+                "description": "Deprecated: watches do not carry request identities. Audience must be empty.",
+                "type": "array",
+                "maxItems": 0,
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "kind",
+                    "name"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "User",
+                        "Group",
+                        "ServiceAccount",
+                        "Custom"
+                      ]
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "matchConditions": {
+                "description": "MatchConditions are CEL conditions over object, oldObject and operation. All must match.",
+                "type": "array",
+                "maxItems": 60,
+                "items": {
+                  "description": "TenantResourceTriggerCondition filters an observed resource change using CEL.",
+                  "type": "object",
+                  "required": [
+                    "expression",
+                    "name"
+                  ],
+                  "properties": {
+                    "expression": {
+                      "description": "Expression must evaluate to bool using only the observed event variables:\nobject is the new persisted object (null for DELETE), oldObject is the previous\npersisted object (null for CREATE), and operation is \"CREATE\", \"UPDATE\", or \"DELETE\".\nAdmission request and authorizer variables are unavailable. For example:\noperation != 'UPDATE' || object.data != oldObject.data",
+                      "type": "string"
+                    },
+                    "name": {
+                      "description": "Name uniquely identifies this condition within a trigger. It must be a Kubernetes\nqualified name, optionally prefixed with a DNS subdomain and '/'.",
+                      "type": "string"
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "x-kubernetes-list-map-keys": [
+                  "name"
+                ],
+                "x-kubernetes-list-type": "map"
+              },
+              "name": {
+                "description": "Name uniquely identifies this trigger.",
+                "type": "string",
+                "maxLength": 63,
+                "minLength": 1,
+                "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+              },
+              "namespaceSelector": {
+                "description": "NamespaceSelector selects event source namespaces for GlobalTenantResources.\nTenantResources always observe only their own namespace and cannot set this field.",
+                "type": "object",
+                "properties": {
+                  "matchExpressions": {
+                    "description": "matchExpressions is a list of label selector requirements. The requirements are ANDed.",
+                    "type": "array",
+                    "items": {
+                      "description": "A label selector requirement is a selector that contains values, a key, and an operator that\nrelates the key and values.",
+                      "type": "object",
+                      "required": [
+                        "key",
+                        "operator"
+                      ],
+                      "properties": {
+                        "key": {
+                          "description": "key is the label key that the selector applies to.",
+                          "type": "string"
+                        },
+                        "operator": {
+                          "description": "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.",
+                          "type": "string"
+                        },
+                        "values": {
+                          "description": "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.",
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "x-kubernetes-list-type": "atomic"
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "x-kubernetes-list-type": "atomic"
+                  },
+                  "matchLabels": {
+                    "description": "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.",
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "additionalProperties": false,
+                "x-kubernetes-map-type": "atomic"
+              },
+              "objectSelector": {
+                "description": "ObjectSelector matches the labels of either the old or new observed object.",
+                "type": "object",
+                "properties": {
+                  "matchExpressions": {
+                    "description": "matchExpressions is a list of label selector requirements. The requirements are ANDed.",
+                    "type": "array",
+                    "items": {
+                      "description": "A label selector requirement is a selector that contains values, a key, and an operator that\nrelates the key and values.",
+                      "type": "object",
+                      "required": [
+                        "key",
+                        "operator"
+                      ],
+                      "properties": {
+                        "key": {
+                          "description": "key is the label key that the selector applies to.",
+                          "type": "string"
+                        },
+                        "operator": {
+                          "description": "operator represents a key's relationship to a set of values.\nValid operators are In, NotIn, Exists and DoesNotExist.",
+                          "type": "string"
+                        },
+                        "values": {
+                          "description": "values is an array of string values. If the operator is In or NotIn,\nthe values array must be non-empty. If the operator is Exists or DoesNotExist,\nthe values array must be empty. This array is replaced during a strategic\nmerge patch.",
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "x-kubernetes-list-type": "atomic"
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "x-kubernetes-list-type": "atomic"
+                  },
+                  "matchLabels": {
+                    "description": "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels\nmap is equivalent to an element of matchExpressions, whose key field is \"key\", the\noperator is \"In\", and the values array contains only \"value\". The requirements are ANDed.",
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "additionalProperties": false,
+                "x-kubernetes-map-type": "atomic"
+              },
+              "operations": {
+                "description": "Operations selects observed CREATE, UPDATE, and DELETE events.\nA single \"*\" selects all three. CONNECT is unsupported by watches.",
+                "type": "array",
+                "items": {
+                  "description": "OperationType specifies an operation for a request.",
+                  "type": "string"
+                },
+                "x-kubernetes-list-type": "atomic"
+              },
+              "resources": {
+                "description": "Resources selects explicit plural top-level resource names, such as \"configmaps\".\nWildcards are unsupported. Subresources, such as \"pods/log\", are unsupported.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "x-kubernetes-list-type": "atomic"
+              },
+              "scope": {
+                "description": "Scope may be omitted or set to \"Namespaced\". Watches only observe namespaced resources.",
+                "type": "string"
+              }
+            },
+            "additionalProperties": false,
+            "x-kubernetes-validations": [
+              {
+                "rule": "has(self.operations) \u0026\u0026 size(self.operations) \u003c= 3 \u0026\u0026 has(self.apiGroups) \u0026\u0026 has(self.apiVersions) \u0026\u0026 has(self.resources) \u0026\u0026 size(self.apiGroups) \u003c= 8 \u0026\u0026 size(self.apiVersions) \u003c= 8 \u0026\u0026 size(self.resources) \u003c= 8 \u0026\u0026 size(self.apiGroups) * size(self.apiVersions) * size(self.resources) \u003c= 16",
+                "message": "watch triggers require at most 16 explicit group/version/resource combinations"
+              }
+            ]
+          },
+          "x-kubernetes-list-map-keys": [
+            "name"
+          ],
+          "x-kubernetes-list-type": "map"
         }
       },
       "additionalProperties": false
@@ -552,6 +845,67 @@
             "additionalProperties": false
           }
         },
+        "health": {
+          "description": "Health records the durable rollout deadline and bounded health-check progress.",
+          "type": "object",
+          "required": [
+            "deadline",
+            "observedGeneration",
+            "requestedAt",
+            "revision",
+            "startedAt"
+          ],
+          "properties": {
+            "applying": {
+              "description": "Applying prevents observations from completing while a full apply is in flight.",
+              "type": "boolean"
+            },
+            "cursor": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            },
+            "deadline": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "failed": {
+              "type": "boolean"
+            },
+            "message": {
+              "type": "string",
+              "maxLength": 1024
+            },
+            "nextCheckAt": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "observedGeneration": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "pending": {
+              "type": "boolean"
+            },
+            "requestedAt": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "revision": {
+              "type": "string"
+            },
+            "startedAt": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          "additionalProperties": false
+        },
+        "nextResyncAt": {
+          "description": "NextResyncAt is the next periodic resync deadline for trigger-enabled replications.",
+          "type": "string",
+          "format": "date-time"
+        },
         "observedGeneration": {
           "description": "ObservedGeneration is the most recent generation the controller has observed.",
           "type": "integer",
@@ -593,6 +947,30 @@
                   "created": {
                     "description": "Indicates wether the resource was created or adopted",
                     "type": "boolean"
+                  },
+                  "health": {
+                    "description": "Health pins an opt-in health check to the successfully applied object.",
+                    "type": "object",
+                    "required": [
+                      "digest",
+                      "generation",
+                      "uid"
+                    ],
+                    "properties": {
+                      "digest": {
+                        "description": "Digest identifies an opaque content-write revision, including objects without generations.\nIt is not a checksum of rendered manifests or Secret values.",
+                        "type": "string"
+                      },
+                      "generation": {
+                        "type": "integer",
+                        "format": "int64"
+                      },
+                      "uid": {
+                        "description": "UID is a type that holds unique ID values, including UUIDs.  Because we\ndon't ONLY use UUIDs, this is an alias to string.  Being a type captures\nintent and helps make sure that UIDs and names do not get conflated.",
+                        "type": "string"
+                      }
+                    },
+                    "additionalProperties": false
                   },
                   "lastApply": {
                     "description": "An opaque value that represents the internal version of this object that can\nbe used by clients to determine when objects have changed. May be used for optimistic\nconcurrency, change detection, and the watch operation on a resource or set of resources.\nClients must treat these values as opaque and passed unmodified back to the server.\nThey may only be valid for a particular resource or set of resources.\n\nPopulated by the system.\nRead-only.\nValue must be treated as opaque by clients and .\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#concurrency-control-and-consistency",
@@ -700,6 +1078,26 @@
         "size": {
           "description": "Number of managed resources.",
           "type": "integer"
+        },
+        "trigger": {
+          "description": "Trigger records the last watch notification handled by this controller.",
+          "type": "object",
+          "required": [
+            "lastTriggeredAt",
+            "observedRequest"
+          ],
+          "properties": {
+            "lastTriggeredAt": {
+              "description": "LastTriggeredAt is the start of the last triggered reconcile, including failed attempts.",
+              "type": "string",
+              "format": "date-time"
+            },
+            "observedRequest": {
+              "description": "ObservedRequest identifies the notification included in the last triggered reconcile.",
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
         }
       },
       "additionalProperties": false
