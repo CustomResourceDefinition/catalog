@@ -49,7 +49,7 @@
           "type": "string"
         },
         "dnsNames": {
-          "description": "Requested DNS subject alternative names.",
+          "description": "Requested DNS subject alternative names.\nValues must be unique.",
           "type": "array",
           "items": {
             "type": "string"
@@ -73,7 +73,7 @@
           "type": "boolean"
         },
         "ipAddresses": {
-          "description": "Requested IP address subject alternative names.",
+          "description": "Requested IP address subject alternative names.\nValues must be unique. Addresses are compared by parsed value, so\nequivalent spellings of one address count as duplicates.",
           "type": "array",
           "items": {
             "type": "string"
@@ -184,12 +184,13 @@
                   "additionalProperties": false
                 },
                 "profile": {
-                  "description": "Profile specifies the key and certificate encryption algorithms and the HMAC algorithm\nused to create the PKCS12 keystore. Default value is `LegacyRC2` for backward compatibility.\n\nIf provided, allowed values are:\n`LegacyRC2`: Deprecated. Not supported by default in OpenSSL 3 or Java 20.\n`LegacyDES`: Less secure algorithm. Use this option for maximal compatibility.\n`Modern2023`: Secure algorithm. Use this option in case you have to always use secure algorithms\n(e.g., because of company policy). Please note that the security of the algorithm is not that important\nin reality, because the unencrypted certificate and private key are also stored in the Secret.",
+                  "description": "Profile specifies the key and certificate encryption algorithms and the HMAC algorithm\nused to create the PKCS12 keystore. Default value is `LegacyRC2` for backward compatibility.\n\nIf provided, allowed values are:\n`LegacyRC2`: Deprecated. Not supported by default in OpenSSL 3 or Java 20.\n`LegacyDES`: Less secure algorithm. Use this option for maximal compatibility.\n`Modern2023`: Secure algorithm. Use this option in case you have to always use secure algorithms\n(e.g., because of company policy). Please note that the security of the algorithm is not that important\nin reality, because the unencrypted certificate and private key are also stored in the Secret.\n`Modern2026`: Encodes PKCS#12 files using algorithms that are considered modern as of 2026.\nPrivate keys and certificates are encrypted using PBES2 with PBKDF2-HMAC-SHA-256 and AES-256-CBC.\nThe MAC algorithm is PBMAC1 with PBKDF2-HMAC-SHA-256 and HMAC-SHA256.\nFiles produced with this profile can be read by OpenSSL 3.4.0 and higher, Java 26 and higher,\nor with Java using compatible versions of Bouncy Castle. Meets FIPS 140-3 requirements.",
                   "type": "string",
                   "enum": [
                     "LegacyRC2",
                     "LegacyDES",
-                    "Modern2023"
+                    "Modern2023",
+                    "Modern2026"
                   ]
                 }
               },
@@ -315,16 +316,17 @@
           "type": "object",
           "properties": {
             "algorithm": {
-              "description": "Algorithm is the private key algorithm of the corresponding private key\nfor this certificate.\n\nIf provided, allowed values are either `RSA`, `ECDSA` or `Ed25519`.\nIf `algorithm` is specified and `size` is not provided,\nkey size of 2048 will be used for `RSA` key algorithm and\nkey size of 256 will be used for `ECDSA` key algorithm.\nkey size is ignored when using the `Ed25519` key algorithm.",
+              "description": "Algorithm is the private key algorithm of the corresponding private key\nfor this certificate.\n\nIf provided, allowed values are either `RSA`, `ECDSA`, `Ed25519` or\n`MLDSA`. `MLDSA` requires the `MLDSAPrivateKeys` feature gate.\nIf `algorithm` is specified and `size` is not provided,\nkey size of 2048 will be used for `RSA` key algorithm and\nkey size of 384 will be used for `ECDSA` key algorithm.\nkey size is ignored when using the `Ed25519` key algorithm.\nIf `algorithm` is `MLDSA` and `size` is not provided, the ML-DSA-44\nparameter set will be used.",
               "type": "string",
               "enum": [
                 "RSA",
                 "ECDSA",
-                "Ed25519"
+                "Ed25519",
+                "MLDSA"
               ]
             },
             "encoding": {
-              "description": "The private key cryptography standards (PKCS) encoding for this\ncertificate's private key to be encoded in.\n\nIf provided, allowed values are `PKCS1` and `PKCS8` standing for PKCS#1\nand PKCS#8, respectively.\nDefaults to `PKCS1` if not specified.",
+              "description": "The private key cryptography standards (PKCS) encoding for this\ncertificate's private key to be encoded in.\n\nIf provided, allowed values are `PKCS1` and `PKCS8` standing for PKCS#1\nand PKCS#8, respectively.\nDefaults to `PKCS1` if not specified.\n`MLDSA` keys are always encoded as PKCS#8, whatever this field says.",
               "type": "string",
               "enum": [
                 "PKCS1",
@@ -340,7 +342,7 @@
               ]
             },
             "size": {
-              "description": "Size is the key bit size of the corresponding private key for this certificate.\n\nIf `algorithm` is set to `RSA`, valid values are `2048`, `4096` or `8192`,\nand will default to `2048` if not specified.\nIf `algorithm` is set to `ECDSA`, valid values are `256`, `384` or `521`,\nand will default to `256` if not specified.\nIf `algorithm` is set to `Ed25519`, Size is ignored.\nNo other values are allowed.",
+              "description": "Size is the key bit size of the corresponding private key for this certificate,\nor the parameter set for the `MLDSA` key algorithm.\n\nIf `algorithm` is set to `RSA`, valid values are between `2048` and `8192`,\nfor example `2048`, `3072` or `4096`,\nand will default to `2048` if not specified.\nIf `algorithm` is set to `ECDSA`, valid values are `256`, `384` or `521`,\nand will default to `384` if not specified.\nIf `algorithm` is set to `Ed25519`, Size is ignored.\nIf `algorithm` is set to `MLDSA`, valid values are `44`, `65` or `87`,\nselecting the ML-DSA-44, ML-DSA-65 or ML-DSA-87 parameter set, and will\ndefault to `44` if not specified.\nNo other values are allowed.\n\nDefault sizes are subject to change. An existing key on an old default\nis kept, so upgrading cert-manager does not re-issue the Certificate:\nthe new default applies when it is next issued. Set `size` to opt out.",
               "type": "integer"
             }
           },
@@ -353,7 +355,55 @@
         "renewBeforePercentage": {
           "description": "`renewBeforePercentage` is like `renewBefore`, except it is a relative percentage\nrather than an absolute duration. For example, if a certificate is valid for 60\nminutes, and  `renewBeforePercentage=25`, cert-manager will begin to attempt to\nrenew the certificate 45 minutes after it was issued (i.e. when there are 15\nminutes (25%) remaining until the certificate is no longer valid).\n\nNOTE: The actual lifetime of the issued certificate is used to determine the\nrenewal time. If an issuer returns a certificate with a different lifetime than\nthe one requested, cert-manager will use the lifetime of the issued certificate.\n\nValue must be an integer in the range (0,100). The minimum effective\n`renewBefore` derived from the `renewBeforePercentage` and `duration` fields is 5\nminutes.\nCannot be set if the `renewBefore` field is set.",
           "type": "integer",
-          "format": "int32"
+          "format": "int32",
+          "maximum": 99,
+          "minimum": 1
+        },
+        "renewal": {
+          "description": "`renewal` allows configuration of how your certificate is renewed. If the policy mentioned is\n`RenewBefore` then the controller respects `renewBefore` and `renewBeforePercentage`.",
+          "type": "object",
+          "properties": {
+            "policy": {
+              "description": "`policy` must be one of `Disabled`, `RenewBefore`.",
+              "type": "string",
+              "enum": [
+                "RenewBefore",
+                "Disabled"
+              ]
+            },
+            "windows": {
+              "description": "`windows` mentions the behavior of when the renewal must happen.",
+              "type": "array",
+              "items": {
+                "description": "CertificateRenewalWindows is the definition for renewal windows",
+                "type": "object",
+                "required": [
+                  "cron",
+                  "windowDuration"
+                ],
+                "properties": {
+                  "cron": {
+                    "description": "`cron` is a cron compliant string to allow when the renewal should be allowed. Format is as shown below:\n* * * * *\n| | | | |\n| | | | day of the week (0–6) (Sunday to Saturday;\n| | | month (1–12)             7 is also Sunday on some systems)\n| | day of the month (1–31)\n| hour (0–23)\nminute (0–59)",
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "timezone": {
+                    "description": "`timezone` is IANA compliant timezone. For example America/Denver.\nIf this field is not set, timezone is treated as UTC.",
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "windowDuration": {
+                    "description": "`windowDuration` is how long the cron definition is active for.\nValue must be in units accepted by Go time.ParseDuration https://golang.org/pkg/time/#ParseDuration.",
+                    "type": "string",
+                    "pattern": "^([0-9]+(\\.[0-9]+)?(s|m|h))+$"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "x-kubernetes-list-type": "atomic"
+            }
+          },
+          "additionalProperties": false
         },
         "revisionHistoryLimit": {
           "description": "The maximum number of CertificateRequest revisions that are maintained in\nthe Certificate's history. Each revision represents a single `CertificateRequest`\ncreated by this Certificate, either when it was created, renewed, or Spec\nwas changed. Revisions will be removed by oldest first if the number of\nrevisions exceeds this number.\n\nIf set, revisionHistoryLimit must be a value of `1` or greater.\nDefault value is `1`.",
@@ -386,7 +436,7 @@
           "additionalProperties": false
         },
         "signatureAlgorithm": {
-          "description": "Signature algorithm to use.\nAllowed values for RSA keys: SHA256WithRSA, SHA384WithRSA, SHA512WithRSA.\nAllowed values for ECDSA keys: ECDSAWithSHA256, ECDSAWithSHA384, ECDSAWithSHA512.\nAllowed values for Ed25519 keys: PureEd25519.",
+          "description": "Signature algorithm to use.\nAllowed values for RSA keys: SHA256WithRSA, SHA384WithRSA, SHA512WithRSA.\nAllowed values for ECDSA keys: ECDSAWithSHA256, ECDSAWithSHA384, ECDSAWithSHA512.\nAllowed values for Ed25519 keys: PureEd25519.\nMust be unset for MLDSA keys: the signature algorithm follows from the\nkey's parameter set.",
           "type": "string",
           "enum": [
             "SHA256WithRSA",
@@ -474,7 +524,7 @@
           "x-kubernetes-list-type": "atomic"
         },
         "usages": {
-          "description": "Requested key usages and extended key usages.\nThese usages are used to set the `usages` field on the created CertificateRequest\nresources. If `encodeUsagesInRequest` is unset or set to `true`, the usages\nwill additionally be encoded in the `request` field which contains the CSR blob.\n\nIf unset, defaults to `digital signature` and `key encipherment`.",
+          "description": "Requested key usages and extended key usages.\nThese usages are used to set the `usages` field on the created CertificateRequest\nresources. If `encodeUsagesInRequest` is unset or set to `true`, the usages\nwill additionally be encoded in the `request` field which contains the CSR blob.\n\nIf unset, defaults to `digital signature` and `key encipherment`, or to\n`digital signature` alone for the `ECDSA`, `Ed25519` and `MLDSA` key\nalgorithms.",
           "type": "array",
           "items": {
             "description": "KeyUsage specifies valid usage contexts for keys.\nSee:\nhttps://tools.ietf.org/html/rfc5280#section-4.2.1.3\nhttps://tools.ietf.org/html/rfc5280#section-4.2.1.12\n\nValid KeyUsage values are as follows:\n\"signing\",\n\"digital signature\",\n\"content commitment\",\n\"key encipherment\",\n\"key agreement\",\n\"data encipherment\",\n\"cert sign\",\n\"crl sign\",\n\"encipher only\",\n\"decipher only\",\n\"any\",\n\"server auth\",\n\"client auth\",\n\"code signing\",\n\"email protection\",\n\"s/mime\",\n\"ipsec end system\",\n\"ipsec tunnel\",\n\"ipsec user\",\n\"timestamping\",\n\"ocsp signing\",\n\"microsoft sgc\",\n\"netscape sgc\"",
@@ -514,6 +564,63 @@
       "description": "Status of the Certificate.\nThis is set and managed automatically.\nRead-only.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status",
       "type": "object",
       "properties": {
+        "acme": {
+          "description": "ACME stores information that is fetched from the ACME CA server.",
+          "type": "object",
+          "properties": {
+            "ari": {
+              "description": "ARI stores the ACME Renewal Information that is fetched from the ACME server\nin accordance with RFC 9773. This is only populated if the ARI feature gate is enabled.",
+              "type": "object",
+              "properties": {
+                "certID": {
+                  "description": "CertID is the ARI CertID (RFC 9773) of the certificate this renewal information was\nfetched for. This is used to determine if we need to re-fetch the renewal information\nas changed cert id means that ARI fetched before is stale.",
+                  "type": "string"
+                },
+                "explanationURL": {
+                  "description": "ExplanationURL is a human-readable URL that may explain why the suggested window\nhas its current value.",
+                  "type": "string"
+                },
+                "lastChecked": {
+                  "description": "LastChecked is the time at which the ACME server was last checked for renewal information.",
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "lastError": {
+                  "description": "LastError is the last error encountered when checking the ACME server for renewal information, if any.",
+                  "type": "string"
+                },
+                "nextCheck": {
+                  "description": "NextCheck is the time at which the ACME server will next be checked for renewal information.",
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "suggestedWindow": {
+                  "description": "SuggestedWindow is the suggested renewal window as returned by the ACME server in accordance with RFC 9773.",
+                  "type": "object",
+                  "required": [
+                    "end",
+                    "start"
+                  ],
+                  "properties": {
+                    "end": {
+                      "description": "End is the end of the suggested renewal window.",
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "start": {
+                      "description": "Start is the start of the suggested renewal window.",
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
         "conditions": {
           "description": "List of status conditions to indicate the status of certificates.\nKnown condition types are `Ready` and `Issuing`.",
           "type": "array",
