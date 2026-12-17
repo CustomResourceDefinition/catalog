@@ -1,0 +1,1033 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.17.2
+  name: casesettings.coralogix.com
+spec:
+  group: coralogix.com
+  names:
+    kind: CaseSettings
+    listKind: CaseSettingsList
+    plural: casesettings
+    singular: casesettings
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .status.printableStatus
+      name: Status
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: CaseSettings is the Schema for the casesettings API.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: CaseSettingsSpec defines the desired state of a CaseSettings.
+            properties:
+              caseLifecycle:
+                description: Case lifecycle settings for the team
+                properties:
+                  alertSuppressionStrategy:
+                    description: Configuration for how cases process suppressed alerts.
+                    enum:
+                    - ignore
+                    - createCase
+                    - ignoreAndResolve
+                    type: string
+                  autoClose:
+                    description: Configuration for automatically closing resolved
+                      cases after a certain period. Required when the configuration
+                      is created or replaced. Absent from a read of a configuration
+                      that was saved before it was required; cases of such a team
+                      close after the system default, 1 week, and the :resolve response
+                      always has the value that applies.
+                    properties:
+                      postResolutionPeriod:
+                        description: Period after which resolved cases are automatically
+                          closed. A number of seconds with the suffix s, for example
+                          300s or 1.5s; units such as 5m or 1h are rejected. At most
+                          90 days (7776000s).
+                        maxLength: 30
+                        minLength: 2
+                        pattern: ^[0-9]+(\.[0-9]{1,9})?s$
+                        type: string
+                    required:
+                    - postResolutionPeriod
+                    type: object
+                  autoResolve:
+                    description: Configuration for inactive cases resolution.
+                    properties:
+                      enabled:
+                        description: Enable/disable automatic resolution. An omitted
+                          value is false.
+                        type: boolean
+                      inactivePeriod:
+                        description: Period of inactivity after which cases are automatically
+                          resolved. A number of seconds with the suffix s, for example
+                          300s or 1.5s; units such as 5m or 1h are rejected.
+                        maxLength: 30
+                        minLength: 2
+                        pattern: ^[0-9]+(\.[0-9]{1,9})?s$
+                        type: string
+                    required:
+                    - enabled
+                    - inactivePeriod
+                    type: object
+                  caseReactivationSettings:
+                    description: Configuration for automatic case reactivation. Omitted
+                      when none is stored.
+                    properties:
+                      duration:
+                        description: Window after a case's resolution during which
+                          a new matching signal reactivates it. Must be a whole number
+                          of seconds between 1 minute (60s) and 7 days (604800s),
+                          inclusive.
+                        maxLength: 7
+                        minLength: 3
+                        pattern: ^([6-9][0-9]|[1-9][0-9]{2,4}|[1-5][0-9]{5}|60([0-3][0-9]{3}|4[0-7][0-9]{2}|4800))s$
+                        type: string
+                      enabled:
+                        default: false
+                        description: Enable or disable automatic case reactivation.
+                          An omitted value is false. Enabled settings need at least
+                          one label condition in the mode; disabled settings may have
+                          none, but still need duration and mode.
+                        type: boolean
+                      mode:
+                        description: Configures automatic case reactivation for cases
+                          that satisfy all configured label conditions.
+                        properties:
+                          matchLabels:
+                            description: Apply automatic case reactivation only when
+                              the case satisfies all configured label conditions.
+                            properties:
+                              labels:
+                                description: 'Label conditions for the case, AND-evaluated;
+                                  every condition must match. Each condition requires
+                                  its key to exist and its value to match any listed
+                                  value, and needs at least one value. Must not be
+                                  empty when enabled is true: an empty or omitted
+                                  list returns 400 then. Disabled settings accept
+                                  an empty list and an omitted labels.'
+                                items:
+                                  description: CaseSettingsMatchLabelCondition is
+                                    the MatchLabelCondition object of the API.
+                                  properties:
+                                    key:
+                                      description: Label key to match.
+                                      maxLength: 4096
+                                      minLength: 1
+                                      type: string
+                                    values:
+                                      description: 'Accepted label values, OR-evaluated
+                                        for this key. At least one value is required:
+                                        an absent or empty list returns 400, also
+                                        when the settings are disabled.'
+                                      items:
+                                        maxLength: 4096
+                                        type: string
+                                      maxItems: 20
+                                      type: array
+                                  required:
+                                  - key
+                                  type: object
+                                maxItems: 100
+                                type: array
+                            type: object
+                        required:
+                        - matchLabels
+                        type: object
+                    required:
+                    - duration
+                    - mode
+                    type: object
+                  kpi:
+                    description: KPI thresholds for acknowledgement and resolution,
+                      grouped by case priority.
+                    properties:
+                      thresholds:
+                        description: List of KPI thresholds for different case priorities.
+                        items:
+                          description: CaseSettingsKPISettings is the KPISettings
+                            object of the API.
+                          properties:
+                            enabled:
+                              default: false
+                              description: Enable or disable this threshold entry.
+                                An omitted value is false, not true.
+                              type: boolean
+                            priority:
+                              description: Case priority level for which this threshold
+                                applies.
+                              enum:
+                              - p1
+                              - p2
+                              - p3
+                              - p4
+                              - p5
+                              type: string
+                            threshold:
+                              description: Elapsed time after which the KPI is considered
+                                breached. A number of seconds with the suffix s, for
+                                example 300s or 1.5s; units such as 5m or 1h are rejected.
+                              maxLength: 30
+                              minLength: 2
+                              pattern: ^[0-9]+(\.[0-9]{1,9})?s$
+                              type: string
+                            type:
+                              description: Type of KPI this threshold applies to (acknowledgement
+                                or resolution).
+                              enum:
+                              - timeToAcknowledge
+                              - timeToResolve
+                              - timeToUpdate
+                              type: string
+                          required:
+                          - priority
+                          - threshold
+                          - type
+                          type: object
+                        type: array
+                    type: object
+                  priorityEscalationSettings:
+                    description: 'Configuration for automatic priority escalation
+                      of unacknowledged cases. Required when the configuration is
+                      created or replaced. Present in every response; a configuration
+                      saved without it reads back as {enabled: false}, so no case
+                      is escalated. A rule escalates to a more severe priority than
+                      its fromPriority.'
+                    properties:
+                      enabled:
+                        description: Enable or disable priority escalation. When false,
+                          no rule is applied.
+                        type: boolean
+                      rules:
+                        description: Escalation rules. Each rule applies to cases
+                          at its fromPriority; at most one rule per fromPriority.
+                          In each rule toPriority must be more severe than fromPriority
+                          (CASE_PRIORITY_P1 is the most severe, CASE_PRIORITY_P5 the
+                          least). An empty list means no escalation rule is configured.
+                        items:
+                          description: CaseSettingsPriorityEscalationRule is the PriorityEscalationRule
+                            object of the API.
+                          properties:
+                            fromPriority:
+                              description: 'Priority the case must currently have
+                                for this rule to apply. Priorities run from the most
+                                to the least severe: CASE_PRIORITY_P1, CASE_PRIORITY_P2,
+                                CASE_PRIORITY_P3, CASE_PRIORITY_P4, CASE_PRIORITY_P5.
+                                A rule raises the priority, so CASE_PRIORITY_P1 cannot
+                                be a fromPriority: no priority is more severe. CASE_PRIORITY_UNSPECIFIED
+                                is not accepted.'
+                              enum:
+                              - p1
+                              - p2
+                              - p3
+                              - p4
+                              - p5
+                              type: string
+                            period:
+                              description: Time a case may remain unacknowledged at
+                                fromPriority before it is escalated. The timer starts
+                                when the case reaches fromPriority while unacknowledged,
+                                or when it is unacknowledged again; acknowledging
+                                the case stops the timer, and an escalation restarts
+                                it for the next rule. Whole number of seconds greater
+                                than zero; for example 36000s is 10 hours.
+                              maxLength: 12
+                              minLength: 2
+                              pattern: ^[1-9][0-9]{0,10}s$
+                              type: string
+                            toPriority:
+                              description: Priority the case is raised to, for example
+                                CASE_PRIORITY_P2 when fromPriority is CASE_PRIORITY_P3.
+                                Must be more severe than fromPriority, in the order
+                                CASE_PRIORITY_P1 (most severe), CASE_PRIORITY_P2,
+                                CASE_PRIORITY_P3, CASE_PRIORITY_P4, CASE_PRIORITY_P5
+                                (least severe). An equal or a less severe priority
+                                returns 400, for example fromPriority CASE_PRIORITY_P1
+                                with toPriority CASE_PRIORITY_P1. CASE_PRIORITY_UNSPECIFIED
+                                is not accepted.
+                              enum:
+                              - p1
+                              - p2
+                              - p3
+                              - p4
+                              - p5
+                              type: string
+                          required:
+                          - fromPriority
+                          - period
+                          - toPriority
+                          type: object
+                        maxItems: 5
+                        type: array
+                    required:
+                    - enabled
+                    type: object
+                  priorityUpdatesSettings:
+                    description: 'Configuration for case priority changes driven by
+                      indicator updates. Required when the configuration is created
+                      or replaced. allowedUpdates must not be null; omitting it is
+                      equivalent to an empty list, which is accepted and means no
+                      priority update results in a priority change. Present in every
+                      response; a configuration saved without it reads back as the
+                      default {allowedUpdates: [CASE_PRIORITY_UPDATE_SETTING_ESCALATION]}.'
+                    properties:
+                      allowedUpdates:
+                        description: 'Kinds of priority change that indicator updates
+                          may apply to a case, as a set: duplicates are rejected.
+                          CASE_PRIORITY_UPDATE_SETTING_ESCALATION allows raising the
+                          case priority, CASE_PRIORITY_UPDATE_SETTING_DEESCALATION
+                          allows lowering it. Must not be null. Omitting it is equivalent
+                          to an empty list, which is accepted and means no priority
+                          update results in a priority change. CASE_PRIORITY_UPDATE_SETTING_UNSPECIFIED
+                          is not accepted.'
+                        items:
+                          enum:
+                          - escalation
+                          - deescalation
+                          type: string
+                        maxItems: 2
+                        type: array
+                        x-kubernetes-list-type: set
+                    type: object
+                  resolutionCodes:
+                    description: Configuration for resolution codes available when
+                      resolving or closing a case. Required when the configuration
+                      is created or replaced. Present in every response; a configuration
+                      saved without it reads back as the system defaults (enforcement
+                      optional, all 10 default codes enabled).
+                    properties:
+                      customCodes:
+                        description: 'User-defined resolution codes and their enablement
+                          state. The order values must be unique within the list:
+                          two codes with the same order, also two codes that omit
+                          it, return 400. A label that another code has, ignoring
+                          case, returns 400.'
+                        items:
+                          description: CaseSettingsCustomResolutionCode is the CustomResolutionCode
+                            object of the API.
+                          properties:
+                            enabled:
+                              default: false
+                              description: Whether this resolution code is available
+                                for selection. An omitted value is false.
+                              type: boolean
+                            label:
+                              description: Label of the custom resolution code.
+                              maxLength: 100
+                              minLength: 1
+                              type: string
+                            order:
+                              default: 0
+                              description: Display order within the custom codes list.
+                                Non-negative and unique within the list. An omitted
+                                value is 0, so two codes that omit it return 400.
+                              format: int32
+                              maximum: 100
+                              minimum: 0
+                              type: integer
+                          required:
+                          - label
+                          type: object
+                        maxItems: 100
+                        type: array
+                      defaultCodes:
+                        description: 'Built-in resolution codes and their enablement
+                          state. The list may be partial or empty. It is stored and
+                          returned as sent. An omitted list, null and an empty list
+                          are the same, in a create and in an update that replaces
+                          resolutionCodes: no kind is stored, and every kind applies
+                          with its default. Each of the 10 kinds that it leaves out
+                          applies with enabled true and with the next orders after
+                          the highest order in the list, in the order of the kind
+                          enum (an empty list gives the 10 kinds the orders 0 to 9).
+                          GET /cases/cases/case-settings/v1/configs:getSystemDefaults
+                          lists all 10 kinds. A kind listed twice, or two codes with
+                          the same order, returns 400.'
+                        items:
+                          description: CaseSettingsDefaultResolutionCode is the DefaultResolutionCode
+                            object of the API.
+                          properties:
+                            enabled:
+                              default: false
+                              description: Whether this resolution code is available
+                                for selection. An omitted value is false.
+                              type: boolean
+                            kind:
+                              description: The built-in system resolution code kind.
+                              enum:
+                              - falsePositive
+                              - thresholdAdjusted
+                              - alertRenewed
+                              - rootCauseFixed
+                              - workaround
+                              - autoResolvedInactivity
+                              - notReproducible
+                              - knownIssue
+                              - alertRetired
+                              - suppressionRule
+                              type: string
+                            order:
+                              default: 0
+                              description: Display order within the default codes
+                                list. Non-negative and unique within the list. An
+                                omitted value is 0, so two codes that omit it return
+                                400.
+                              format: int32
+                              maximum: 100
+                              minimum: 0
+                              type: integer
+                          required:
+                          - kind
+                          type: object
+                        maxItems: 100
+                        type: array
+                      enforcement:
+                        description: Enforcement policy for resolution codes.
+                        enum:
+                        - optional
+                        - mandatory
+                        type: string
+                    required:
+                    - enforcement
+                    type: object
+                  resolutionSnoozePeriod:
+                    description: Period after resolution during which new cases are
+                      snoozed. A number of seconds with the suffix s, for example
+                      300s or 1.5s; units such as 5m or 1h are rejected.
+                    maxLength: 30
+                    minLength: 2
+                    pattern: ^[0-9]+(\.[0-9]{1,9})?s$
+                    type: string
+                  suppressionPeriod:
+                    description: Default period during which duplicate or related
+                      cases are suppressed. A number of seconds with the suffix s,
+                      for example 300s or 1.5s; units such as 5m or 1h are rejected.
+                    maxLength: 30
+                    minLength: 2
+                    pattern: ^[0-9]+(\.[0-9]{1,9})?s$
+                    type: string
+                required:
+                - alertSuppressionStrategy
+                - autoClose
+                - autoResolve
+                - kpi
+                - priorityEscalationSettings
+                - priorityUpdatesSettings
+                - resolutionCodes
+                - resolutionSnoozePeriod
+                - suppressionPeriod
+                type: object
+              caseLinkingOptions:
+                description: 'Configuration for automatic case linking rules. Omitted
+                  when no automatic case-linking rules are configured; rules: [] has
+                  the same meaning.'
+                properties:
+                  rules:
+                    description: Linking rules. OR-evaluated; a case is linked when
+                      any rule matches. An empty list means no automatic case-linking
+                      rules are configured.
+                    items:
+                      description: CaseSettingsLinkingRule is the LinkingRule object
+                        of the API.
+                      properties:
+                        enabled:
+                          default: false
+                          description: Enable or disable this rule. An omitted value
+                            is false. An enabled rule needs at least one entry in
+                            matchLabels, else the request returns 400.
+                          type: boolean
+                        matchLabels:
+                          description: 'Label conditions that a case must satisfy
+                            for this rule to apply. AND-evaluated. Must not be empty
+                            when enabled is true: an empty or omitted list returns
+                            400 then. A disabled rule accepts an empty list and an
+                            omitted matchLabels.'
+                          items:
+                            description: CaseSettingsLinkingLabelRule is the LinkingLabelRule
+                              object of the API.
+                            properties:
+                              labelKey:
+                                description: Label key to match on.
+                                maxLength: 4096
+                                minLength: 1
+                                type: string
+                              values:
+                                description: Accepted label values. OR-evaluated;
+                                  an empty list matches any case that has labelKey
+                                  present.
+                                items:
+                                  maxLength: 4096
+                                  minLength: 1
+                                  type: string
+                                maxItems: 20
+                                type: array
+                            required:
+                            - labelKey
+                            type: object
+                          maxItems: 100
+                          type: array
+                        muteChildCases:
+                          default: false
+                          description: When true, newly linked child cases are automatically
+                            muted. An omitted value is false.
+                          type: boolean
+                      type: object
+                    maxItems: 100
+                    type: array
+                type: object
+              globalIndicatorSettings:
+                description: Settings for the team
+                properties:
+                  enabled:
+                    default: false
+                    description: 'Enable/disable this setting. When this is disabled,
+                      no alerts will be processed for cases. An omitted value is false,
+                      not true: a request that omits it stores a configuration that
+                      processes no alerts.'
+                    type: boolean
+                  filteringConditions:
+                    description: 'Whitelist conditions for the alerts to be processed.
+                      Empty list means all alerts are processed. Filtering_condition
+                      evaluations will be OR''ed together. Each condition has its
+                      own enabled flag: an omitted value is false, and responses return
+                      it explicitly.'
+                    items:
+                      description: CaseSettingsIndicatorFilter is the IndicatorFilter
+                        object of the API.
+                      properties:
+                        enabled:
+                          default: false
+                          description: Enable/disable this filter. An omitted value
+                            is stored as false, and a response returns it as false.
+                          type: boolean
+                        entityLabels:
+                          description: 'Selected entity labels for filtering. Required:
+                            send {"all": {}} to select all entity labels.'
+                          properties:
+                            all:
+                              additionalProperties:
+                                type: string
+                              description: Represents selection of all items in the
+                                filter
+                              maxProperties: 0
+                              type: object
+                            values:
+                              description: An explicit list of entity label key-value
+                                pairs to include in the filter.
+                              properties:
+                                items:
+                                  description: List of EntityLabels (Key/Value) to
+                                    filter to. Passing empty list here means no alerts
+                                    will be processed.
+                                  items:
+                                    description: CaseSettingsV1KeyValue is the v1.KeyValue
+                                      object of the API.
+                                    properties:
+                                      key:
+                                        description: Key of the pair (e.g., label
+                                          or grouping name)
+                                        maxLength: 4096
+                                        minLength: 1
+                                        type: string
+                                      value:
+                                        description: Value associated with the key
+                                        maxLength: 4096
+                                        minLength: 1
+                                        type: string
+                                    required:
+                                    - key
+                                    - value
+                                    type: object
+                                  type: array
+                              type: object
+                          type: object
+                          x-kubernetes-validations:
+                          - message: Exactly one of all, values must be set
+                            rule: '(has(self.all) ? 1 : 0) + (has(self.values) ? 1
+                              : 0) == 1'
+                        priorities:
+                          description: 'Selected priorities for filtering. Required:
+                            send {"all": {}} to select all priorities.'
+                          properties:
+                            all:
+                              additionalProperties:
+                                type: string
+                              description: Represents selection of all items in the
+                                filter
+                              maxProperties: 0
+                              type: object
+                            values:
+                              description: Entity label filter.values.
+                              properties:
+                                items:
+                                  description: List of IndicatorPriorities to filter
+                                    to. Passing empty list here means no alerts will
+                                    be processed.
+                                  items:
+                                    enum:
+                                    - p1
+                                    - p2
+                                    - p3
+                                    - p4
+                                    - p5
+                                    type: string
+                                  type: array
+                              type: object
+                          type: object
+                          x-kubernetes-validations:
+                          - message: Exactly one of all, values must be set
+                            rule: '(has(self.all) ? 1 : 0) + (has(self.values) ? 1
+                              : 0) == 1'
+                      required:
+                      - entityLabels
+                      - priorities
+                      type: object
+                    maxItems: 1000
+                    type: array
+                type: object
+              labelOverrides:
+                description: Ordered list of label overrides on top of the case lifecycle
+                  settings. A new case gets the settings of the first override whose
+                  label is on the indicator that creates the case. Omitted when the
+                  team configuration has no label overrides.
+                properties:
+                  items:
+                    description: Label overrides in the order of evaluation. Each
+                      label key and value pair appears at most one time.
+                    items:
+                      description: CaseSettingsLabelOverride is the LabelOverride
+                        object of the API.
+                      properties:
+                        caseLifecycle:
+                          description: The case lifecycle settings that this override
+                            changes.
+                          properties:
+                            alertSuppressionStrategy:
+                              description: How cases process suppressed alerts. ALERT_SUPPRESSION_STRATEGY_UNSPECIFIED
+                                returns 400; omit the field to keep the value of the
+                                team configuration.
+                              enum:
+                              - ignore
+                              - createCase
+                              - ignoreAndResolve
+                              type: string
+                            autoClose:
+                              description: Configuration for automatically closing
+                                resolved cases after a certain period.
+                              properties:
+                                postResolutionPeriod:
+                                  description: Period after which resolved cases are
+                                    automatically closed. A number of seconds with
+                                    the suffix s, for example 300s or 1.5s; units
+                                    such as 5m or 1h are rejected. At most 90 days
+                                    (7776000s).
+                                  maxLength: 30
+                                  minLength: 2
+                                  pattern: ^[0-9]+(\.[0-9]{1,9})?s$
+                                  type: string
+                              required:
+                              - postResolutionPeriod
+                              type: object
+                            autoResolve:
+                              description: Configuration for inactive cases resolution.
+                              properties:
+                                enabled:
+                                  description: Enable/disable automatic resolution.
+                                    An omitted value is false.
+                                  type: boolean
+                                inactivePeriod:
+                                  description: Period of inactivity after which cases
+                                    are automatically resolved. A number of seconds
+                                    with the suffix s, for example 300s or 1.5s; units
+                                    such as 5m or 1h are rejected.
+                                  maxLength: 30
+                                  minLength: 2
+                                  pattern: ^[0-9]+(\.[0-9]{1,9})?s$
+                                  type: string
+                              required:
+                              - enabled
+                              - inactivePeriod
+                              type: object
+                            caseReactivationSettings:
+                              description: Configuration for automatic case reactivation.
+                                When it is set, enabled, duration and mode are required.
+                              properties:
+                                duration:
+                                  description: Window after a case's resolution during
+                                    which a new matching signal reactivates it. Must
+                                    be a whole number of seconds between 1 minute
+                                    (60s) and 7 days (604800s), inclusive.
+                                  maxLength: 7
+                                  minLength: 3
+                                  pattern: ^([6-9][0-9]|[1-9][0-9]{2,4}|[1-5][0-9]{5}|60([0-3][0-9]{3}|4[0-7][0-9]{2}|4800))s$
+                                  type: string
+                                enabled:
+                                  description: Enable or disable automatic case reactivation.
+                                    An omitted value returns 400.
+                                  type: boolean
+                                mode:
+                                  description: Configures automatic case reactivation
+                                    for cases that satisfy all configured label conditions.
+                                  properties:
+                                    matchLabels:
+                                      description: Apply automatic case reactivation
+                                        only when the case satisfies all configured
+                                        label conditions.
+                                      properties:
+                                        labels:
+                                          description: 'Label conditions for the case,
+                                            AND-evaluated; every condition must match.
+                                            Each condition requires its key to exist
+                                            and its value to match any listed value,
+                                            and needs at least one value. Must not
+                                            be empty when enabled is true: an empty
+                                            or omitted list returns 400 then. Disabled
+                                            settings accept an empty list and an omitted
+                                            labels.'
+                                          items:
+                                            description: CaseSettingsMatchLabelCondition
+                                              is the MatchLabelCondition object of
+                                              the API.
+                                            properties:
+                                              key:
+                                                description: Label key to match.
+                                                maxLength: 4096
+                                                minLength: 1
+                                                type: string
+                                              values:
+                                                description: 'Accepted label values,
+                                                  OR-evaluated for this key. At least
+                                                  one value is required: an absent
+                                                  or empty list returns 400, also
+                                                  when the settings are disabled.'
+                                                items:
+                                                  maxLength: 4096
+                                                  type: string
+                                                maxItems: 20
+                                                type: array
+                                            required:
+                                            - key
+                                            type: object
+                                          maxItems: 100
+                                          type: array
+                                      type: object
+                                  required:
+                                  - matchLabels
+                                  type: object
+                              required:
+                              - duration
+                              - enabled
+                              - mode
+                              type: object
+                            kpi:
+                              description: KPI thresholds. When set, they replace
+                                all KPI thresholds of the team configuration.
+                              properties:
+                                thresholds:
+                                  description: List of KPI thresholds for different
+                                    case priorities.
+                                  items:
+                                    description: CaseSettingsKPISettings is the KPISettings
+                                      object of the API.
+                                    properties:
+                                      enabled:
+                                        default: false
+                                        description: Enable or disable this threshold
+                                          entry. An omitted value is false, not true.
+                                        type: boolean
+                                      priority:
+                                        description: Case priority level for which
+                                          this threshold applies.
+                                        enum:
+                                        - p1
+                                        - p2
+                                        - p3
+                                        - p4
+                                        - p5
+                                        type: string
+                                      threshold:
+                                        description: Elapsed time after which the
+                                          KPI is considered breached. A number of
+                                          seconds with the suffix s, for example 300s
+                                          or 1.5s; units such as 5m or 1h are rejected.
+                                        maxLength: 30
+                                        minLength: 2
+                                        pattern: ^[0-9]+(\.[0-9]{1,9})?s$
+                                        type: string
+                                      type:
+                                        description: Type of KPI this threshold applies
+                                          to (acknowledgement or resolution).
+                                        enum:
+                                        - timeToAcknowledge
+                                        - timeToResolve
+                                        - timeToUpdate
+                                        type: string
+                                    required:
+                                    - priority
+                                    - threshold
+                                    - type
+                                    type: object
+                                  type: array
+                              type: object
+                            priorityEscalationSettings:
+                              description: Configuration for automatic priority escalation
+                                of unacknowledged cases. In each rule toPriority must
+                                be more severe than fromPriority, else the request
+                                returns 400.
+                              properties:
+                                enabled:
+                                  description: Enable or disable priority escalation.
+                                    When false, no rule is applied.
+                                  type: boolean
+                                rules:
+                                  description: Escalation rules. Each rule applies
+                                    to cases at its fromPriority; at most one rule
+                                    per fromPriority. In each rule toPriority must
+                                    be more severe than fromPriority (CASE_PRIORITY_P1
+                                    is the most severe, CASE_PRIORITY_P5 the least).
+                                    An empty list means no escalation rule is configured.
+                                  items:
+                                    description: CaseSettingsPriorityEscalationRule
+                                      is the PriorityEscalationRule object of the
+                                      API.
+                                    properties:
+                                      fromPriority:
+                                        description: 'Priority the case must currently
+                                          have for this rule to apply. Priorities
+                                          run from the most to the least severe: CASE_PRIORITY_P1,
+                                          CASE_PRIORITY_P2, CASE_PRIORITY_P3, CASE_PRIORITY_P4,
+                                          CASE_PRIORITY_P5. A rule raises the priority,
+                                          so CASE_PRIORITY_P1 cannot be a fromPriority:
+                                          no priority is more severe. CASE_PRIORITY_UNSPECIFIED
+                                          is not accepted.'
+                                        enum:
+                                        - p1
+                                        - p2
+                                        - p3
+                                        - p4
+                                        - p5
+                                        type: string
+                                      period:
+                                        description: Time a case may remain unacknowledged
+                                          at fromPriority before it is escalated.
+                                          The timer starts when the case reaches fromPriority
+                                          while unacknowledged, or when it is unacknowledged
+                                          again; acknowledging the case stops the
+                                          timer, and an escalation restarts it for
+                                          the next rule. Whole number of seconds greater
+                                          than zero; for example 36000s is 10 hours.
+                                        maxLength: 12
+                                        minLength: 2
+                                        pattern: ^[1-9][0-9]{0,10}s$
+                                        type: string
+                                      toPriority:
+                                        description: Priority the case is raised to,
+                                          for example CASE_PRIORITY_P2 when fromPriority
+                                          is CASE_PRIORITY_P3. Must be more severe
+                                          than fromPriority, in the order CASE_PRIORITY_P1
+                                          (most severe), CASE_PRIORITY_P2, CASE_PRIORITY_P3,
+                                          CASE_PRIORITY_P4, CASE_PRIORITY_P5 (least
+                                          severe). An equal or a less severe priority
+                                          returns 400, for example fromPriority CASE_PRIORITY_P1
+                                          with toPriority CASE_PRIORITY_P1. CASE_PRIORITY_UNSPECIFIED
+                                          is not accepted.
+                                        enum:
+                                        - p1
+                                        - p2
+                                        - p3
+                                        - p4
+                                        - p5
+                                        type: string
+                                    required:
+                                    - fromPriority
+                                    - period
+                                    - toPriority
+                                    type: object
+                                  maxItems: 5
+                                  type: array
+                              required:
+                              - enabled
+                              type: object
+                            priorityUpdatesSettings:
+                              description: Configuration for case priority changes
+                                driven by indicator updates.
+                              properties:
+                                allowedUpdates:
+                                  description: 'Kinds of priority change that indicator
+                                    updates may apply to a case, as a set: duplicates
+                                    are rejected. CASE_PRIORITY_UPDATE_SETTING_ESCALATION
+                                    allows raising the case priority, CASE_PRIORITY_UPDATE_SETTING_DEESCALATION
+                                    allows lowering it. Must not be null. Omitting
+                                    it is equivalent to an empty list, which is accepted
+                                    and means no priority update results in a priority
+                                    change. CASE_PRIORITY_UPDATE_SETTING_UNSPECIFIED
+                                    is not accepted.'
+                                  items:
+                                    enum:
+                                    - escalation
+                                    - deescalation
+                                    type: string
+                                  maxItems: 2
+                                  type: array
+                                  x-kubernetes-list-type: set
+                              type: object
+                            resolutionCodeEnforcement:
+                              description: Whether a resolution code is required when
+                                resolving or closing a case. The available codes stay
+                                those of the team configuration. RESOLUTION_CODE_ENFORCEMENT_MANDATORY
+                                needs at least one enabled code in the team configuration,
+                                else it returns 400. RESOLUTION_CODE_ENFORCEMENT_UNSPECIFIED
+                                returns 400; omit the field to keep the value of the
+                                team configuration.
+                              enum:
+                              - optional
+                              - mandatory
+                              type: string
+                            resolutionSnoozePeriod:
+                              description: Period after resolution during which new
+                                cases are snoozed. A number of seconds with the suffix
+                                s, for example 300s or 1.5s; units such as 5m or 1h
+                                are rejected.
+                              maxLength: 30
+                              minLength: 2
+                              pattern: ^[0-9]+(\.[0-9]{1,9})?s$
+                              type: string
+                            suppressionPeriod:
+                              description: Period during which duplicate or related
+                                cases are suppressed. A number of seconds with the
+                                suffix s, for example 300s or 1.5s; units such as
+                                5m or 1h are rejected.
+                              maxLength: 30
+                              minLength: 2
+                              pattern: ^[0-9]+(\.[0-9]{1,9})?s$
+                              type: string
+                          type: object
+                        label:
+                          description: The label that a case must have for this override
+                            to apply.
+                          properties:
+                            key:
+                              description: Key of the label.
+                              maxLength: 4096
+                              minLength: 1
+                              type: string
+                            value:
+                              description: Value of the label.
+                              maxLength: 4096
+                              minLength: 1
+                              type: string
+                          required:
+                          - key
+                          - value
+                          type: object
+                      required:
+                      - caseLifecycle
+                      - label
+                      type: object
+                    maxItems: 10
+                    type: array
+                type: object
+              name:
+                description: Human-readable name for the team configuration
+                maxLength: 4096
+                minLength: 1
+                type: string
+            required:
+            - caseLifecycle
+            - globalIndicatorSettings
+            type: object
+          status:
+            description: CaseSettingsStatus defines the observed state of a CaseSettings.
+            properties:
+              conditions:
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+              id:
+                type: string
+              printableStatus:
+                type: string
+            type: object
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}
+
