@@ -1021,6 +1021,30 @@
                       "type": "string",
                       "minLength": 1
                     },
+                    "caSecretRef": {
+                      "description": "CASecretRef selects a PEM CA bundle, in a Secret in the cluster's\nnamespace, that is trusted in addition to the system roots when verifying\nthe endpoint's certificate. Use it for an endpoint behind a private CA.\nThe Secret must exist: optional is refused.",
+                      "type": "object",
+                      "required": [
+                        "key"
+                      ],
+                      "properties": {
+                        "key": {
+                          "description": "The key of the secret to select from.  Must be a valid secret key.",
+                          "type": "string"
+                        },
+                        "name": {
+                          "description": "Name of the referent.\nThis field is effectively required, but due to backwards compatibility is\nallowed to be empty. Instances of this type with an empty value here are\nalmost certainly wrong.\nMore info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names",
+                          "type": "string",
+                          "default": ""
+                        },
+                        "optional": {
+                          "description": "Specify whether the Secret or its key must be defined",
+                          "type": "boolean"
+                        }
+                      },
+                      "additionalProperties": false,
+                      "x-kubernetes-map-type": "atomic"
+                    },
                     "credentialsSecretRef": {
                       "description": "CredentialsSecretRef references a Secret in the cluster's namespace\nholding AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY keys.",
                       "type": "object",
@@ -1043,6 +1067,10 @@
                       "description": "ForcePathStyle selects path-style addressing (bucket in the path\nrather than the host). MinIO/Ceph typically require true.",
                       "type": "boolean"
                     },
+                    "insecureSkipTLSVerify": {
+                      "description": "InsecureSkipTLSVerify turns off verification of the endpoint's\ncertificate. Prefer CASecretRef; the two cannot be combined.",
+                      "type": "boolean"
+                    },
                     "key": {
                       "description": "Key is an optional object-key prefix within the bucket. The operator\nappends \"\u003csnapshot-name\u003e.db\".",
                       "type": "string"
@@ -1052,7 +1080,21 @@
                       "type": "string"
                     }
                   },
-                  "additionalProperties": false
+                  "additionalProperties": false,
+                  "x-kubernetes-validations": [
+                    {
+                      "rule": "!(has(self.caSecretRef) \u0026\u0026 has(self.insecureSkipTLSVerify) \u0026\u0026 self.insecureSkipTLSVerify)",
+                      "message": "s3.caSecretRef and s3.insecureSkipTLSVerify are mutually exclusive"
+                    },
+                    {
+                      "rule": "!has(self.caSecretRef) || (has(self.caSecretRef.name) \u0026\u0026 size(self.caSecretRef.name) \u003e 0 \u0026\u0026 size(self.caSecretRef.key) \u003e 0)",
+                      "message": "s3.caSecretRef needs both name and key"
+                    },
+                    {
+                      "rule": "!has(self.caSecretRef) || !has(self.caSecretRef.optional) || !self.caSecretRef.optional",
+                      "message": "s3.caSecretRef cannot be optional: without the bundle the agent cannot verify the endpoint"
+                    }
+                  ]
                 }
               },
               "additionalProperties": false,
@@ -1162,6 +1204,38 @@
             }
           },
           "additionalProperties": false
+        },
+        "tolerations": {
+          "description": "Tolerations mirrors EtcdCluster.spec.tolerations at the time this\nmember was created. Passed straight to the Pod's spec.tolerations at\nbuild time.",
+          "type": "array",
+          "items": {
+            "description": "The pod this Toleration is attached to tolerates any taint that matches\nthe triple \u003ckey,value,effect\u003e using the matching operator \u003coperator\u003e.",
+            "type": "object",
+            "properties": {
+              "effect": {
+                "description": "Effect indicates the taint effect to match. Empty means match all taint effects.\nWhen specified, allowed values are NoSchedule, PreferNoSchedule and NoExecute.",
+                "type": "string"
+              },
+              "key": {
+                "description": "Key is the taint key that the toleration applies to. Empty means match all taint keys.\nIf the key is empty, operator must be Exists; this combination means to match all values and all keys.",
+                "type": "string"
+              },
+              "operator": {
+                "description": "Operator represents a key's relationship to the value.\nValid operators are Exists and Equal. Defaults to Equal.\nExists is equivalent to wildcard for value, so that a pod can\ntolerate all taints of a particular category.",
+                "type": "string"
+              },
+              "tolerationSeconds": {
+                "description": "TolerationSeconds represents the period of time the toleration (which must be\nof effect NoExecute, otherwise this field is ignored) tolerates the taint. By default,\nit is not set, which means tolerate the taint forever (do not evict). Zero and\nnegative values will be treated as 0 (evict immediately) by the system.",
+                "type": "integer",
+                "format": "int64"
+              },
+              "value": {
+                "description": "Value is the taint value the toleration matches to.\nIf the operator is Exists, the value should be empty, otherwise just a regular string.",
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
         },
         "topologySpreadConstraints": {
           "description": "TopologySpreadConstraints mirrors EtcdCluster.spec.topologySpreadConstraints\nat the time this member was created. Passed straight to the Pod's\nspec.topologySpreadConstraints at build time.",

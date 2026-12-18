@@ -71,6 +71,30 @@
                   "type": "string",
                   "minLength": 1
                 },
+                "caSecretRef": {
+                  "description": "CASecretRef selects a PEM CA bundle, in a Secret in the cluster's\nnamespace, that is trusted in addition to the system roots when verifying\nthe endpoint's certificate. Use it for an endpoint behind a private CA.\nThe Secret must exist: optional is refused.",
+                  "type": "object",
+                  "required": [
+                    "key"
+                  ],
+                  "properties": {
+                    "key": {
+                      "description": "The key of the secret to select from.  Must be a valid secret key.",
+                      "type": "string"
+                    },
+                    "name": {
+                      "description": "Name of the referent.\nThis field is effectively required, but due to backwards compatibility is\nallowed to be empty. Instances of this type with an empty value here are\nalmost certainly wrong.\nMore info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names",
+                      "type": "string",
+                      "default": ""
+                    },
+                    "optional": {
+                      "description": "Specify whether the Secret or its key must be defined",
+                      "type": "boolean"
+                    }
+                  },
+                  "additionalProperties": false,
+                  "x-kubernetes-map-type": "atomic"
+                },
                 "credentialsSecretRef": {
                   "description": "CredentialsSecretRef references a Secret in the cluster's namespace\nholding AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY keys.",
                   "type": "object",
@@ -93,6 +117,10 @@
                   "description": "ForcePathStyle selects path-style addressing (bucket in the path\nrather than the host). MinIO/Ceph typically require true.",
                   "type": "boolean"
                 },
+                "insecureSkipTLSVerify": {
+                  "description": "InsecureSkipTLSVerify turns off verification of the endpoint's\ncertificate. Prefer CASecretRef; the two cannot be combined.",
+                  "type": "boolean"
+                },
                 "key": {
                   "description": "Key is an optional object-key prefix within the bucket. The operator\nappends \"\u003csnapshot-name\u003e.db\".",
                   "type": "string"
@@ -102,7 +130,21 @@
                   "type": "string"
                 }
               },
-              "additionalProperties": false
+              "additionalProperties": false,
+              "x-kubernetes-validations": [
+                {
+                  "rule": "!(has(self.caSecretRef) \u0026\u0026 has(self.insecureSkipTLSVerify) \u0026\u0026 self.insecureSkipTLSVerify)",
+                  "message": "s3.caSecretRef and s3.insecureSkipTLSVerify are mutually exclusive"
+                },
+                {
+                  "rule": "!has(self.caSecretRef) || (has(self.caSecretRef.name) \u0026\u0026 size(self.caSecretRef.name) \u003e 0 \u0026\u0026 size(self.caSecretRef.key) \u003e 0)",
+                  "message": "s3.caSecretRef needs both name and key"
+                },
+                {
+                  "rule": "!has(self.caSecretRef) || !has(self.caSecretRef.optional) || !self.caSecretRef.optional",
+                  "message": "s3.caSecretRef cannot be optional: without the bundle the agent cannot verify the endpoint"
+                }
+              ]
             }
           },
           "additionalProperties": false,
