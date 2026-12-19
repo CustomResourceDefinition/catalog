@@ -3,7 +3,7 @@ kind: CustomResourceDefinition
 metadata:
   annotations:
     cert-manager.io/inject-ca-from: CERTIFICATE_NAMESPACE_PLACEHOLDER/CERTIFICATE_NAME_PLACEHOLDER
-    controller-gen.kubebuilder.io/version: v0.21.0
+    controller-gen.kubebuilder.io/version: v0.23.0
   labels:
     cluster.x-k8s.io/v1beta1: v1beta1
   name: azureclusteridentities.infrastructure.cluster.x-k8s.io
@@ -134,18 +134,23 @@ spec:
                     x-kubernetes-map-type: atomic
                 type: object
               certPath:
-                description: CertPath is the path where certificates exist. When set,
-                  it takes precedence over ClientSecret for types that use certs like
-                  ServicePrincipalCertificate.
+                description: |-
+                  CertPath is the path where certificates exist. When set, it takes precedence over ClientSecret for types that use certs like ServicePrincipalCertificate.
+                  The path must be absolute, must not contain "..", and must be inside an explicitly allowed directory
+                  via the --identity-cert-path-allowed-dirs controller manager flag. Symlinks under that directory
+                  must be relative and their targets must resolve within the allowed directory. Reading certificates from the
+                  controller manager filesystem is disabled by default: reference a Secret with ClientSecret instead.
                 type: string
               clientID:
                 description: |-
-                  ClientID is the service principal client ID.
-                  Both User Assigned MSI and SP can use this field.
+                  ClientID is the service principal or user-assigned MSI client ID.
+                  All identity types except AzureCLI require this property; the value may be empty.
                 type: string
               clientSecret:
-                description: ClientSecret is a secret reference which should contain
-                  either a Service Principal password or certificate secret.
+                description: |-
+                  ClientSecret is a secret reference which should contain either a Service Principal password or certificate secret.
+                  The Secret must be in the same namespace as the AzureClusterIdentity: namespace must be empty
+                  (semantically equivalent to using the identity's namespace) or equal to the identity's namespace.
                 properties:
                   name:
                     description: name is unique within a namespace to reference a
@@ -170,7 +175,7 @@ spec:
               type:
                 description: |-
                   Type is the type of Azure Identity used.
-                  ServicePrincipal, ServicePrincipalCertificate, UserAssignedMSI, ManualServicePrincipal, UserAssignedIdentityCredential, or WorkloadIdentity.
+                  ServicePrincipal, ServicePrincipalCertificate, UserAssignedMSI, ManualServicePrincipal, UserAssignedIdentityCredential, WorkloadIdentity, or AzureCLI.
                 enum:
                 - ServicePrincipal
                 - UserAssignedMSI
@@ -178,6 +183,7 @@ spec:
                 - ServicePrincipalCertificate
                 - WorkloadIdentity
                 - UserAssignedIdentityCredential
+                - AzureCLI
                 type: string
               userAssignedIdentityCredentialsCloudType:
                 description: |-
@@ -190,12 +196,19 @@ spec:
                   UserAssignedIdentityCredentialsPath is the path where an existing JSON file exists containing the JSON format of
                   a UserAssignedIdentityCredentials struct.
                   See the msi-dataplane for more details on UserAssignedIdentityCredentials - https://github.com/Azure/msi-dataplane/blob/main/pkg/dataplane/internal/client/models.go#L125
+                  The path must be absolute, must not contain "..", and must be inside an explicitly allowed directory
+                  via the --identity-credentials-path-allowed-dirs controller manager flag. Symlinks under that directory
+                  must be relative and their targets must resolve within the allowed directory. Reading credentials from the
+                  controller manager filesystem is disabled by default.
                 type: string
             required:
-            - clientID
             - tenantID
             - type
             type: object
+            x-kubernetes-validations:
+            - fieldPath: .clientID
+              message: clientID must be present when type is not AzureCLI
+              rule: self.type == 'AzureCLI' || has(self.clientID)
           status:
             description: AzureClusterIdentityStatus defines the observed state of
               AzureClusterIdentity.
