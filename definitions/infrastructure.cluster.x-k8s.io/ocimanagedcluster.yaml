@@ -3,7 +3,7 @@ kind: CustomResourceDefinition
 metadata:
   annotations:
     cert-manager.io/inject-ca-from: $(CERTIFICATE_NAMESPACE)/$(CERTIFICATE_NAME)
-    controller-gen.kubebuilder.io/version: v0.16.1
+    controller-gen.kubebuilder.io/version: v0.20.0
   labels:
     cluster.x-k8s.io/v1beta1: v1beta1_v1beta2
   name: ocimanagedclusters.infrastructure.cluster.x-k8s.io
@@ -142,6 +142,17 @@ spec:
                       name:
                         description: LoadBalancer Name.
                         type: string
+                      networkVisibility:
+                        description: |-
+                          NetworkVisibility controls whether the API server LB is Public, Private, or Inherited
+                          from the control-plane-endpoint subnet type. The OCICluster mutating webhook applies
+                          the default for self-managed clusters when this field is left empty. Setting Public
+                          when the control-plane-endpoint subnet is Private is rejected by the webhook.
+                        enum:
+                        - Public
+                        - Private
+                        - Inherited
+                        type: string
                       nlbSpec:
                         description: The NLB Spec
                         properties:
@@ -150,13 +161,64 @@ spec:
                               of a network load balancer backend set.
                             properties:
                               healthChecker:
-                                description: If enabled existing connections will
-                                  be forwarded to an alternative healthy backend as
-                                  soon as current backend becomes unhealthy.
+                                description: The health check policy configuration
+                                  for the NLB backend set.
                                 properties:
+                                  intervalInMillis:
+                                    description: |-
+                                      The interval between health checks, in milliseconds. The default value is 10000 (10 seconds).
+                                      Example: `10000`
+                                    type: integer
+                                  port:
+                                    description: |-
+                                      The backend server port against which to run the health check. If the port is not specified,
+                                      then the network load balancer uses the port information from the Backend object.
+                                      Example: `8080`
+                                    type: integer
+                                  protocol:
+                                    description: |-
+                                      The protocol the health check must use; either HTTP, HTTPS, UDP, or TCP. Defaults to HTTPS.
+                                      Example: `HTTP`
+                                    type: string
+                                  requestData:
+                                    description: |-
+                                      Base64 encoded payload to send as the TCP or UDP health check probe.
+                                      Only supported for TCP and UDP protocols. Not allowed for HTTP or HTTPS.
+                                      For UDP, both requestData and responseData are required.
+                                    type: string
+                                  responseBodyRegex:
+                                    description: |-
+                                      A regular expression for parsing the response body from the backend server.
+                                      Only supported for HTTP and HTTPS protocols. Not allowed for TCP or UDP.
+                                      Example: `^((?!false).|\s)*$`
+                                    type: string
+                                  responseData:
+                                    description: |-
+                                      Base64 encoded payload expected in the TCP or UDP health check probe response.
+                                      Only supported for TCP and UDP protocols. Not allowed for HTTP or HTTPS.
+                                      For UDP, both requestData and responseData are required.
+                                    type: string
+                                  retries:
+                                    description: |-
+                                      The number of retries to attempt before a backend server is considered unhealthy.
+                                      Example: `3`
+                                    type: integer
+                                  returnCode:
+                                    description: |-
+                                      The status code a healthy backend server should return when using the HTTP/HTTPS protocol.
+                                      Only supported for HTTP and HTTPS protocols. Not allowed for TCP or UDP.
+                                      Example: `200`
+                                    type: integer
+                                  timeoutInMillis:
+                                    description: |-
+                                      The maximum time, in milliseconds, to wait for a reply to a health check.
+                                      The default value is 3000 (3 seconds).
+                                      Example: `3000`
+                                    type: integer
                                   urlPath:
                                     description: |-
                                       The path against which to run the health check.
+                                      Only supported for HTTP and HTTPS protocols. Not allowed for TCP or UDP.
                                       Example: `/healthcheck`
                                       Default value is `/healthz`
                                     type: string
@@ -1098,6 +1160,73 @@ spec:
                 type: object
               ready:
                 type: boolean
+              v1beta2:
+                description: V1Beta2 groups the fields used for the CAPI v1beta2 contract
+                  transition.
+                properties:
+                  conditions:
+                    description: Conditions represents the observations of the resource's
+                      current state.
+                    items:
+                      description: Condition contains details for one aspect of the
+                        current state of this API Resource.
+                      properties:
+                        lastTransitionTime:
+                          description: |-
+                            lastTransitionTime is the last time the condition transitioned from one status to another.
+                            This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                          format: date-time
+                          type: string
+                        message:
+                          description: |-
+                            message is a human readable message indicating details about the transition.
+                            This may be an empty string.
+                          maxLength: 32768
+                          type: string
+                        observedGeneration:
+                          description: |-
+                            observedGeneration represents the .metadata.generation that the condition was set based upon.
+                            For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                            with respect to the current state of the instance.
+                          format: int64
+                          minimum: 0
+                          type: integer
+                        reason:
+                          description: |-
+                            reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                            Producers of specific condition types may define expected values and meanings for this field,
+                            and whether the values are considered a guaranteed API.
+                            The value should be a CamelCase string.
+                            This field may not be empty.
+                          maxLength: 1024
+                          minLength: 1
+                          pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                          type: string
+                        status:
+                          description: status of the condition, one of True, False,
+                            Unknown.
+                          enum:
+                          - "True"
+                          - "False"
+                          - Unknown
+                          type: string
+                        type:
+                          description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                          maxLength: 316
+                          pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                          type: string
+                      required:
+                      - lastTransitionTime
+                      - message
+                      - reason
+                      - status
+                      - type
+                      type: object
+                    type: array
+                    x-kubernetes-list-map-keys:
+                    - type
+                    x-kubernetes-list-type: map
+                type: object
             type: object
         type: object
     served: true
@@ -1238,11 +1367,6 @@ spec:
                       to be changed.
                     nullable: true
                     type: string
-                  volumeClientUrl:
-                    description: VolumeClientUrl allows the default volume SDK client
-                      URL to be changed.
-                    nullable: true
-                    type: string
                   workrequestClientUrl:
                     description: WorkrequestClientUrl allows the default work request
                       SDK client URL to be changed.
@@ -1308,6 +1432,17 @@ spec:
                       name:
                         description: LoadBalancer Name.
                         type: string
+                      networkVisibility:
+                        description: |-
+                          NetworkVisibility controls whether the API server LB is Public, Private, or Inherited
+                          from the control-plane-endpoint subnet type. The OCICluster mutating webhook applies
+                          the default for self-managed clusters when this field is left empty. Setting Public
+                          when the control-plane-endpoint subnet is Private is rejected by the webhook.
+                        enum:
+                        - Public
+                        - Private
+                        - Inherited
+                        type: string
                       nlbSpec:
                         description: The NLB Spec
                         properties:
@@ -1316,13 +1451,64 @@ spec:
                               of a network load balancer backend set.
                             properties:
                               healthChecker:
-                                description: If enabled existing connections will
-                                  be forwarded to an alternative healthy backend as
-                                  soon as current backend becomes unhealthy.
+                                description: The health check policy configuration
+                                  for the NLB backend set.
                                 properties:
+                                  intervalInMillis:
+                                    description: |-
+                                      The interval between health checks, in milliseconds. The default value is 10000 (10 seconds).
+                                      Example: `10000`
+                                    type: integer
+                                  port:
+                                    description: |-
+                                      The backend server port against which to run the health check. If the port is not specified,
+                                      then the network load balancer uses the port information from the Backend object.
+                                      Example: `8080`
+                                    type: integer
+                                  protocol:
+                                    description: |-
+                                      The protocol the health check must use; either HTTP, HTTPS, UDP, or TCP. Defaults to HTTPS.
+                                      Example: `HTTP`
+                                    type: string
+                                  requestData:
+                                    description: |-
+                                      Base64 encoded payload to send as the TCP or UDP health check probe.
+                                      Only supported for TCP and UDP protocols. Not allowed for HTTP or HTTPS.
+                                      For UDP, both requestData and responseData are required.
+                                    type: string
+                                  responseBodyRegex:
+                                    description: |-
+                                      A regular expression for parsing the response body from the backend server.
+                                      Only supported for HTTP and HTTPS protocols. Not allowed for TCP or UDP.
+                                      Example: `^((?!false).|\s)*$`
+                                    type: string
+                                  responseData:
+                                    description: |-
+                                      Base64 encoded payload expected in the TCP or UDP health check probe response.
+                                      Only supported for TCP and UDP protocols. Not allowed for HTTP or HTTPS.
+                                      For UDP, both requestData and responseData are required.
+                                    type: string
+                                  retries:
+                                    description: |-
+                                      The number of retries to attempt before a backend server is considered unhealthy.
+                                      Example: `3`
+                                    type: integer
+                                  returnCode:
+                                    description: |-
+                                      The status code a healthy backend server should return when using the HTTP/HTTPS protocol.
+                                      Only supported for HTTP and HTTPS protocols. Not allowed for TCP or UDP.
+                                      Example: `200`
+                                    type: integer
+                                  timeoutInMillis:
+                                    description: |-
+                                      The maximum time, in milliseconds, to wait for a reply to a health check.
+                                      The default value is 3000 (3 seconds).
+                                      Example: `3000`
+                                    type: integer
                                   urlPath:
                                     description: |-
                                       The path against which to run the health check.
+                                      Only supported for HTTP and HTTPS protocols. Not allowed for TCP or UDP.
                                       Example: `/healthcheck`
                                       Default value is `/healthz`
                                     type: string
@@ -2287,6 +2473,73 @@ spec:
                 type: object
               ready:
                 type: boolean
+              v1beta2:
+                description: V1Beta2 groups the fields used for the CAPI v1beta2 contract
+                  transition.
+                properties:
+                  conditions:
+                    description: Conditions represents the observations of the resource's
+                      current state.
+                    items:
+                      description: Condition contains details for one aspect of the
+                        current state of this API Resource.
+                      properties:
+                        lastTransitionTime:
+                          description: |-
+                            lastTransitionTime is the last time the condition transitioned from one status to another.
+                            This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                          format: date-time
+                          type: string
+                        message:
+                          description: |-
+                            message is a human readable message indicating details about the transition.
+                            This may be an empty string.
+                          maxLength: 32768
+                          type: string
+                        observedGeneration:
+                          description: |-
+                            observedGeneration represents the .metadata.generation that the condition was set based upon.
+                            For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                            with respect to the current state of the instance.
+                          format: int64
+                          minimum: 0
+                          type: integer
+                        reason:
+                          description: |-
+                            reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                            Producers of specific condition types may define expected values and meanings for this field,
+                            and whether the values are considered a guaranteed API.
+                            The value should be a CamelCase string.
+                            This field may not be empty.
+                          maxLength: 1024
+                          minLength: 1
+                          pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                          type: string
+                        status:
+                          description: status of the condition, one of True, False,
+                            Unknown.
+                          enum:
+                          - "True"
+                          - "False"
+                          - Unknown
+                          type: string
+                        type:
+                          description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                          maxLength: 316
+                          pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                          type: string
+                      required:
+                      - lastTransitionTime
+                      - message
+                      - reason
+                      - status
+                      - type
+                      type: object
+                    type: array
+                    x-kubernetes-list-map-keys:
+                    - type
+                    x-kubernetes-list-type: map
+                type: object
             type: object
         type: object
     served: true

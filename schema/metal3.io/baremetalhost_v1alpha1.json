@@ -133,7 +133,7 @@
           "type": "boolean"
         },
         "firmware": {
-          "description": "Firmware (BIOS) configuration for bare metal server. If set, the\nrequested settings will be applied before the host is provisioned.\n\nDeprecated: no longer supported by any driver. An alternative is to\nuse HostFirmwareSettings resources that allow changing arbitrary\nvalues and support the generic Redfish-based drivers.",
+          "description": "Firmware (BIOS) configuration for bare metal server.\n\nDeprecated: no longer implemented. An alternative is to\nuse HostFirmwareSettings resources that allow changing arbitrary\nvalues and support the generic Redfish-based drivers.",
           "type": "object",
           "properties": {
             "simultaneousMultithreadingEnabled": {
@@ -211,11 +211,12 @@
           "additionalProperties": false
         },
         "inspectionMode": {
-          "description": "Specifies the mode for host inspection.\n\"disabled\" - no inspection will be performed\n\"agent\" - normal agent-based inspection will run",
+          "description": "Specifies the mode for host inspection.\n\"disabled\" - no inspection will be performed\n\"agent\" - normal agent-based inspection will run\n\"fast\" - out-of-band inspection via BMC (Redfish), no ramdisk boot",
           "type": "string",
           "enum": [
             "disabled",
-            "agent"
+            "agent",
+            "fast"
           ]
         },
         "metaData": {
@@ -249,6 +250,75 @@
           },
           "additionalProperties": false,
           "x-kubernetes-map-type": "atomic"
+        },
+        "networkInterfaces": {
+          "description": "NetworkInterfaces defines the network configuration for each interface.\nThis will be used to configure switch ports for the host.  Interface\nnames must correspond to actual NICs discovered during inspection\n(see HardwareData resource).  They are referenced by either the name\nor MAC address of the NIC.",
+          "type": "array",
+          "items": {
+            "description": "NetworkInterface defines the network configuration for a specific interface.",
+            "type": "object",
+            "required": [
+              "hostNetworkAttachment"
+            ],
+            "properties": {
+              "hostNetworkAttachment": {
+                "description": "HostNetworkAttachment references the HostNetworkAttachment for this interface",
+                "type": "object",
+                "required": [
+                  "name"
+                ],
+                "properties": {
+                  "name": {
+                    "description": "Name of the HostNetworkAttachment resource",
+                    "type": "string",
+                    "maxLength": 253,
+                    "minLength": 1
+                  },
+                  "namespace": {
+                    "description": "Namespace of the HostNetworkAttachment (defaults to BMH namespace)",
+                    "type": "string",
+                    "maxLength": 63
+                  }
+                },
+                "additionalProperties": false
+              },
+              "macAddress": {
+                "description": "MAC address of the network interface.  This must match the MAC address\nof a NIC discovered during inspection (see HardwareData resource).\nMutually exclusive with Name.",
+                "type": "string",
+                "pattern": "^[0-9a-fA-F]{2}(:[0-9a-fA-F]{2}){5}$"
+              },
+              "name": {
+                "description": "Name of the network interface (e.g., \"eth0\", \"ens1f0\")\nThis must match the name of a NIC discovered during inspection\n(see HardwareData resource).\nMutually exclusive with MACAddress.",
+                "type": "string",
+                "pattern": "^[a-zA-Z0-9._-]+$"
+              },
+              "switchPort": {
+                "description": "SwitchPort defines the switch port on which this interface is attached.\nThis is intended to be a replacement for LLDP information if\nLLDP is not enabled on the neighboring switches or if inspection is not\nused on the BMH.  If LLDP information is acquired during inspection and\nthis field is provided then it will override the LLDP provided\ninformation; therefore, caution must be exercised when supplying this\nvalue.",
+                "type": "object",
+                "required": [
+                  "portID",
+                  "switchID"
+                ],
+                "properties": {
+                  "portID": {
+                    "description": "PortID is expected to be the configuration name of the port in the\nswitch management system.",
+                    "type": "string"
+                  },
+                  "switchID": {
+                    "description": "SwitchID is expected to be the management MAC address of the switch",
+                    "type": "string",
+                    "pattern": "^[0-9a-fA-F]{2}(:[0-9a-fA-F]{2}){5}$"
+                  },
+                  "switchSystemName": {
+                    "description": "SwitchSystemName is expected to be the common name for the switch",
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          }
         },
         "online": {
           "description": "Should the host be powered on? If the host is currently in a stable\nstate (e.g. provisioned), its power state will be forced to match\nthis value.",
@@ -394,6 +464,11 @@
                       "additionalProperties": false
                     }
                   },
+                  "rootVolume": {
+                    "description": "Setting this to true, causes installer to consider this volume as root device for installation.\nThis can only be set for one of the volumes.",
+                    "type": "boolean",
+                    "default": false
+                  },
                   "sizeGibibytes": {
                     "description": "Size of the logical disk to be created in GiB.\nIf unspecified or set be 0, the maximum capacity of disk will be used for logical disk.",
                     "type": "integer",
@@ -456,7 +531,7 @@
           "additionalProperties": false
         },
         "taints": {
-          "description": "Taints is the full, authoritative list of taints to apply to\nthe corresponding Machine. This list will overwrite any\nmodifications made to the Machine on an ongoing basis.",
+          "description": "Taints is the full, authoritative list of taints to apply to\nthe corresponding Machine.\n\nDeprecated: the Taints field was never actually implemented.",
           "type": "array",
           "items": {
             "description": "The node this Taint is attached to has the \"effect\" on\nany pod that does not tolerate the Taint.",
@@ -514,9 +589,94 @@
         "errorMessage",
         "operationalStatus",
         "poweredOn",
-        "provisioning"
+        "provisioning",
+        "provisioningFailCount"
       ],
       "properties": {
+        "appliedNetworkAttachmentConfigs": {
+          "description": "AppliedNetworkAttachmentConfigs stores the resolved port configurations that were\nlast successfully applied to Ironic ports. This records the actual\nVLAN/MTU/mode values (not HNA references) so that drift detection\ncan identify changes to HostNetworkAttachment specs or deletions.",
+          "type": "array",
+          "items": {
+            "description": "AppliedNetworkAttachmentConfig records the port configuration that was last successfully\napplied to an Ironic port for a network interface.",
+            "type": "object",
+            "required": [
+              "macAddress",
+              "name",
+              "switchPortConfig"
+            ],
+            "properties": {
+              "macAddress": {
+                "description": "MACAddress is the resolved MAC address of the interface when the\nconfiguration was applied. It identifies the port during recovery even\nif later inspection reports a different interface name.",
+                "type": "string",
+                "pattern": "^[0-9a-fA-F]{2}(:[0-9a-fA-F]{2}){5}$"
+              },
+              "name": {
+                "description": "Name is the network interface name (e.g., \"eno1np0\")",
+                "type": "string"
+              },
+              "switchPort": {
+                "description": "SwitchPort is the identifier of the switch port that was\nconfigured.  If not provided then LLDP information will be used.",
+                "type": "object",
+                "required": [
+                  "portID",
+                  "switchID"
+                ],
+                "properties": {
+                  "portID": {
+                    "description": "PortID is expected to be the configuration name of the port in the\nswitch management system.",
+                    "type": "string"
+                  },
+                  "switchID": {
+                    "description": "SwitchID is expected to be the management MAC address of the switch",
+                    "type": "string",
+                    "pattern": "^[0-9a-fA-F]{2}(:[0-9a-fA-F]{2}){5}$"
+                  },
+                  "switchSystemName": {
+                    "description": "SwitchSystemName is expected to be the common name for the switch",
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "switchPortConfig": {
+                "description": "SwitchPortConfig is the switch port configuration that was applied",
+                "type": "object",
+                "required": [
+                  "mode",
+                  "nativeVLAN"
+                ],
+                "properties": {
+                  "allowedVLANs": {
+                    "description": "AllowedVLANs is the list of allowed tagged VLAN IDs (trunk mode)",
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    }
+                  },
+                  "mode": {
+                    "description": "Mode is the switch port mode (access or trunk)",
+                    "type": "string",
+                    "enum": [
+                      "access",
+                      "trunk",
+                      "hybrid"
+                    ]
+                  },
+                  "mtu": {
+                    "description": "MTU is the maximum transmission unit size",
+                    "type": "integer"
+                  },
+                  "nativeVLAN": {
+                    "description": "NativeVLAN is the native/untagged VLAN ID",
+                    "type": "integer"
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          }
+        },
         "conditions": {
           "description": "Conditions defines current service state of the BareMetalHost.",
           "type": "array",
@@ -597,7 +757,9 @@
             "preparation error",
             "provisioning error",
             "power management error",
-            "servicing error"
+            "detach error",
+            "servicing error",
+            "secret access error"
           ]
         },
         "goodCredentials": {
@@ -630,6 +792,37 @@
           "description": "The hardware discovered to exist on the host.\nThis field will be removed in the next API version in favour of the\nseparate HardwareData resource.",
           "type": "object",
           "properties": {
+            "accelerators": {
+              "description": "List of accelerators discovered on the host.",
+              "type": "array",
+              "items": {
+                "description": "Accelerator describes an accelerator device (e.g. a GPU) discovered on\nthe host via PCI device inspection.",
+                "type": "object",
+                "properties": {
+                  "deviceID": {
+                    "description": "The PCI device ID of the device, e.g. \"1234\".",
+                    "type": "string"
+                  },
+                  "deviceInfo": {
+                    "description": "A human readable description of the device.",
+                    "type": "string"
+                  },
+                  "pciAddress": {
+                    "description": "The PCI address of the device, e.g. \"0000:3b:00.0\".",
+                    "type": "string"
+                  },
+                  "type": {
+                    "description": "The type of the accelerator device, e.g. \"GPU\".",
+                    "type": "string"
+                  },
+                  "vendorID": {
+                    "description": "The PCI vendor ID of the device, e.g. \"abcd\".",
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
             "cpu": {
               "description": "Details of the CPU(s) in the system.",
               "type": "object",
@@ -694,6 +887,10 @@
                 "description": "NIC describes one network interface on the host.",
                 "type": "object",
                 "properties": {
+                  "infinibandClientID": {
+                    "description": "The InfiniBand client ID of the interface, as discovered by Ironic.\nOnly set for InfiniBand interfaces.",
+                    "type": "string"
+                  },
                   "ip": {
                     "description": "The IP address of the interface. This will be an IPv4 or IPv6 address\nif one is present.  If both IPv4 and IPv6 addresses are present in a\ndual-stack environment, two nics will be output, one with each IP.",
                     "type": "string"
@@ -869,6 +1066,49 @@
           "description": "The name of the profile matching the hardware details.\nHardware profiles are deprecated and should not be relied on.",
           "type": "string"
         },
+        "lastAttemptedImage": {
+          "description": "LastAttemptedImage stores the full image spec of the last provisioning\nattempt, used to detect user-initiated image changes (URL, checksum,\nformat, etc.) that should reset the provisioning retry limit counter.",
+          "type": "object",
+          "required": [
+            "url"
+          ],
+          "properties": {
+            "checksum": {
+              "description": "Checksum is the checksum for the image. Required for all formats\nexcept for \"live-iso\" and OCI images (oci://).",
+              "type": "string"
+            },
+            "checksumType": {
+              "description": "ChecksumType is the checksum algorithm for the image, e.g md5, sha256 or sha512.\nThe special value \"auto\" can be used to detect the algorithm from the checksum.\nIf missing, MD5 is used. If in doubt, use \"auto\".",
+              "type": "string",
+              "enum": [
+                "md5",
+                "sha256",
+                "sha512",
+                "auto"
+              ]
+            },
+            "format": {
+              "description": "Format contains the format of the image (raw, qcow2, ...).\nWhen set to \"live-iso\", an ISO 9660 image referenced by the url will\nbe live-booted and not deployed to disk.",
+              "type": "string",
+              "enum": [
+                "raw",
+                "qcow2",
+                "vdi",
+                "vmdk",
+                "live-iso"
+              ]
+            },
+            "ociAuthSecretName": {
+              "description": "OCIAuthSecretName optionally names a Docker-config secret containing\nregistry credentials for oci:// images. Must be in the same namespace\nas the BareMetalHost. Allowed types: kubernetes.io/dockerconfigjson|dockercfg.\nOnly used when Image.URL has the oci:// scheme.",
+              "type": "string"
+            },
+            "url": {
+              "description": "URL is a location of an image to deploy.",
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        },
         "lastUpdated": {
           "description": "LastUpdated identifies when this status was last observed.",
           "type": "string",
@@ -1002,7 +1242,7 @@
               "additionalProperties": false
             },
             "firmware": {
-              "description": "The firmware settings that have been applied.",
+              "description": "The firmware settings that have been applied.\n\nDeprecated: no longer implemented and is always empty.",
               "type": "object",
               "properties": {
                 "simultaneousMultithreadingEnabled": {
@@ -1211,6 +1451,11 @@
                           "additionalProperties": false
                         }
                       },
+                      "rootVolume": {
+                        "description": "Setting this to true, causes installer to consider this volume as root device for installation.\nThis can only be set for one of the volumes.",
+                        "type": "boolean",
+                        "default": false
+                      },
                       "sizeGibibytes": {
                         "description": "Size of the logical disk to be created in GiB.\nIf unspecified or set be 0, the maximum capacity of disk will be used for logical disk.",
                         "type": "integer",
@@ -1278,6 +1523,11 @@
             }
           },
           "additionalProperties": false
+        },
+        "provisioningFailCount": {
+          "description": "ProvisioningFailCount records how many times provisioning has failed\nconsecutively for the current image. Unlike ErrorCount, it is not reset\non deprovisioning and is only cleared on successful provisioning or when\na new image is specified.",
+          "type": "integer",
+          "default": 0
         },
         "triedCredentials": {
           "description": "The last credentials we sent to the provisioning backend.",
