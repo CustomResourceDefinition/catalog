@@ -475,7 +475,7 @@
                     "type": "string"
                   },
                   "repositoryURL": {
-                    "description": "RepositoryURL is the URL helm chart repository\nIt can point to a traditional HTTP-based repository or an OCI registry.\nExamples:\n  - HTTP Repository: https://charts.example.com/stable\n  - OCI Registry: oci://registry.example.com/namespace/charts\n  - GitHub Pages: https://\u003cusername\u003e.github.io/\u003crepository\u003e/\n  - Any other valid URL where Helm charts are hosted.\n\nAlternatively, it can be a Flux source reference:\n  \u003cflux source kind\u003e://\u003cflux source namespace\u003e/\u003cflux source name\u003e/\u003cpath\u003e\n\nWhere:\n  - \u003cflux source kind\u003e is the type of Flux source (gitrepository, ocirepository, bucket).\n  - \u003cflux source namespace\u003e and \u003cflux source name\u003e are the namespace and name of the Flux Source in the management cluster.\n  - \u003cpath\u003e is the path within the source repository where the Helm charts are located.\n\nFor instance:\n  gitrepository://flux-system/flux-system/charts/projectsveltos\n\nAssuming there is a Flux GitRepository named 'flux-system' in the 'flux-system' namespace\nsyncing 'https://github.com/projectsveltos/helm-charts.git/', and the Helm charts are\nlocated in the 'charts/projectsveltos' directory of that repository.",
+                    "description": "RepositoryURL is the URL helm chart repository\nIt can point to a traditional HTTP-based repository or an OCI registry.\nExamples:\n  - HTTP Repository: https://charts.example.com/stable\n  - OCI Registry: oci://registry.example.com/namespace/charts\n  - GitHub Pages: https://\u003cusername\u003e.github.io/\u003crepository\u003e/\n  - Any other valid URL where Helm charts are hosted.\n\nAlternatively, it can be a Flux source reference:\n  \u003cflux source kind\u003e://\u003cflux source namespace\u003e/\u003cflux source name\u003e/\u003cpath\u003e\n\nWhere:\n  - \u003cflux source kind\u003e is the type of Flux source (gitrepository, ocirepository, bucket).\n  - \u003cflux source namespace\u003e and \u003cflux source name\u003e are the namespace and name of the Flux Source in the management cluster.\n  - \u003cpath\u003e is the path within the source repository where the Helm charts are located.\n\nFor instance:\n  gitrepository://flux-system/flux-system/charts/projectsveltos\n\nAssuming there is a Flux GitRepository named 'flux-system' in the 'flux-system' namespace\nsyncing 'https://github.com/projectsveltos/helm-charts.git/', and the Helm charts are\nlocated in the 'charts/projectsveltos' directory of that repository.\n\nWhen the HelmChart is part of a Profile, \u003cflux source namespace\u003e is always set to the\nProfile namespace, whatever value is specified.",
                     "type": "string",
                     "minLength": 1
                   },
@@ -2033,6 +2033,19 @@
                 "additionalProperties": false,
                 "x-kubernetes-map-type": "atomic"
               },
+              "maxFailedClusters": {
+                "description": "MaxFailedClusters is the number of clusters selected by this stage for which the\ndeployment can fail (or be reported unhealthy by the post-deployment health checks)\nwhile the stage is still considered complete. Value can be an absolute number (ex: 5)\nor a percentage of the clusters selected by the stage (ex: 10%).\nWhen the number of failed clusters is above this value the pipeline stops at this stage.\nTolerated failures are not hidden: failed clusters are listed in the stage status.\nDefaults to 0: every cluster selected by the stage must succeed.\nOnly clusters where the deployment failed are tolerated. Clusters which are not ready,\nor which are paused while WaitForPausedClusters is true, are always waited for.\nIf ProfileSpec's MaxUpdate is set, a failed cluster keeps counting as being updated:\nwhen as many clusters as MaxUpdate fail, no other cluster is updated.",
+                "pattern": "^((100|[0-9]{1,2})%|[0-9]+)$",
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "string"
+                  }
+                ],
+                "x-kubernetes-int-or-string": true
+              },
               "name": {
                 "description": "Name of the stage, e.g., \"qa\", \"staging\", \"production\".",
                 "type": "string"
@@ -2761,6 +2774,11 @@
                     "message": "A trigger must have either a 'manual' or 'auto' field, but not both."
                   }
                 ]
+              },
+              "waitForPausedClusters": {
+                "description": "WaitForPausedClusters, when true, makes the stage wait for the clusters it selects which\nare ready but paused: the stage is not complete until Sveltos has deployed to them.\nWhen false, paused clusters are not waited for and are not counted.\nClusters which are not ready are always waited for.\nDefaults to true.",
+                "type": "boolean",
+                "default": true
               }
             },
             "additionalProperties": false
@@ -2801,9 +2819,112 @@
               "name"
             ],
             "properties": {
+              "clusterCounts": {
+                "description": "ClusterCounts summarizes the state of the clusters selected by this stage.",
+                "type": "object",
+                "required": [
+                  "failed",
+                  "matching",
+                  "pending",
+                  "provisioned",
+                  "provisioning"
+                ],
+                "properties": {
+                  "failed": {
+                    "description": "Failed is the number of clusters where deployment failed.",
+                    "type": "integer",
+                    "format": "int32"
+                  },
+                  "matching": {
+                    "description": "Matching is the number of clusters currently selected by the stage.",
+                    "type": "integer",
+                    "format": "int32"
+                  },
+                  "pending": {
+                    "description": "Pending is the number of clusters where deployment has not started yet.",
+                    "type": "integer",
+                    "format": "int32"
+                  },
+                  "provisioned": {
+                    "description": "Provisioned is the number of clusters where the stage's ClusterProfile\nis fully deployed.",
+                    "type": "integer",
+                    "format": "int32"
+                  },
+                  "provisioning": {
+                    "description": "Provisioning is the number of clusters where deployment has started\nand is not complete.",
+                    "type": "integer",
+                    "format": "int32"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "clusterListsTruncated": {
+                "description": "ClusterListsTruncated is true when PendingClusters, ProvisioningClusters or\nFailedClusters contain only part of the clusters. ClusterCounts always contains\nthe totals.",
+                "type": "boolean"
+              },
               "currentStatusDescription": {
                 "description": "CurrentStatusDescription provides a high-level description of where the stage is\nin its progression (e.g., \"Waiting for cluster profiles to be created\",\n\"Waiting for all clusters to be Provisioned\", \"Running post-deployment health checks\").\nThis helps users understand the current blocking state.",
                 "type": "string"
+              },
+              "failedClusters": {
+                "description": "FailedClusters lists the clusters selected by this stage where deployment failed,\nwith the reason.\nAt most MaxStageClusterListSize clusters are listed: see ClusterListsTruncated.",
+                "type": "array",
+                "items": {
+                  "description": "FailedCluster describes an error encountered while trying to\nmanage resources for a specific matching cluster.",
+                  "type": "object",
+                  "required": [
+                    "clusterRef",
+                    "failureMessage"
+                  ],
+                  "properties": {
+                    "clusterRef": {
+                      "description": "ClusterRef is a reference to the cluster where the failure occurred.",
+                      "type": "object",
+                      "properties": {
+                        "apiVersion": {
+                          "description": "API version of the referent.",
+                          "type": "string"
+                        },
+                        "fieldPath": {
+                          "description": "If referring to a piece of an object instead of an entire object, this string\nshould contain a valid JSON/Go field access statement, such as desiredState.manifest.containers[2].\nFor example, if the object reference is to a container within a pod, this would take on a value like:\n\"spec.containers{name}\" (where \"name\" refers to the name of the container that triggered\nthe event) or if no container name is specified \"spec.containers[2]\" (container with\nindex 2 in this pod). This syntax is chosen only to have some well-defined way of\nreferencing a part of an object.",
+                          "type": "string"
+                        },
+                        "kind": {
+                          "description": "Kind of the referent.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds",
+                          "type": "string"
+                        },
+                        "name": {
+                          "description": "Name of the referent.\nMore info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names",
+                          "type": "string"
+                        },
+                        "namespace": {
+                          "description": "Namespace of the referent.\nMore info: https://kubernetes.io/docs/concepts/overview/working-with-objects/namespaces/",
+                          "type": "string"
+                        },
+                        "resourceVersion": {
+                          "description": "Specific resourceVersion to which this reference is made, if any.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#concurrency-control-and-consistency",
+                          "type": "string"
+                        },
+                        "uid": {
+                          "description": "UID of the referent.\nMore info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#uids",
+                          "type": "string"
+                        }
+                      },
+                      "additionalProperties": false,
+                      "x-kubernetes-map-type": "atomic"
+                    },
+                    "failureMessage": {
+                      "description": "FailureMessage is a human-readable explanation of why the\nClusterSummary creation/update failed.",
+                      "type": "string"
+                    },
+                    "lastFailureTime": {
+                      "description": "LastFailureTime is the time the error occurred.",
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  },
+                  "additionalProperties": false
+                }
               },
               "failureMessage": {
                 "description": "FailureMessage reports a detailed error message if a failure occurred.",
@@ -2827,6 +2948,86 @@
               "name": {
                 "description": "Name of the stage, e.g., \"qa\", \"staging\", \"production\".",
                 "type": "string"
+              },
+              "pendingClusters": {
+                "description": "PendingClusters lists the clusters selected by this stage which are not provisioned yet\nand where deployment has not started, for instance because ClusterProfile's maxUpdate\ndoes not allow more clusters to be updated at the same time.\nAt most MaxStageClusterListSize clusters are listed: see ClusterListsTruncated.",
+                "type": "array",
+                "items": {
+                  "description": "ObjectReference contains enough information to let you inspect or modify the referred object.",
+                  "type": "object",
+                  "properties": {
+                    "apiVersion": {
+                      "description": "API version of the referent.",
+                      "type": "string"
+                    },
+                    "fieldPath": {
+                      "description": "If referring to a piece of an object instead of an entire object, this string\nshould contain a valid JSON/Go field access statement, such as desiredState.manifest.containers[2].\nFor example, if the object reference is to a container within a pod, this would take on a value like:\n\"spec.containers{name}\" (where \"name\" refers to the name of the container that triggered\nthe event) or if no container name is specified \"spec.containers[2]\" (container with\nindex 2 in this pod). This syntax is chosen only to have some well-defined way of\nreferencing a part of an object.",
+                      "type": "string"
+                    },
+                    "kind": {
+                      "description": "Kind of the referent.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds",
+                      "type": "string"
+                    },
+                    "name": {
+                      "description": "Name of the referent.\nMore info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names",
+                      "type": "string"
+                    },
+                    "namespace": {
+                      "description": "Namespace of the referent.\nMore info: https://kubernetes.io/docs/concepts/overview/working-with-objects/namespaces/",
+                      "type": "string"
+                    },
+                    "resourceVersion": {
+                      "description": "Specific resourceVersion to which this reference is made, if any.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#concurrency-control-and-consistency",
+                      "type": "string"
+                    },
+                    "uid": {
+                      "description": "UID of the referent.\nMore info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#uids",
+                      "type": "string"
+                    }
+                  },
+                  "additionalProperties": false,
+                  "x-kubernetes-map-type": "atomic"
+                }
+              },
+              "provisioningClusters": {
+                "description": "ProvisioningClusters lists the clusters selected by this stage where deployment has\nstarted and has not reached the Provisioned status yet.\nAt most MaxStageClusterListSize clusters are listed: see ClusterListsTruncated.",
+                "type": "array",
+                "items": {
+                  "description": "ObjectReference contains enough information to let you inspect or modify the referred object.",
+                  "type": "object",
+                  "properties": {
+                    "apiVersion": {
+                      "description": "API version of the referent.",
+                      "type": "string"
+                    },
+                    "fieldPath": {
+                      "description": "If referring to a piece of an object instead of an entire object, this string\nshould contain a valid JSON/Go field access statement, such as desiredState.manifest.containers[2].\nFor example, if the object reference is to a container within a pod, this would take on a value like:\n\"spec.containers{name}\" (where \"name\" refers to the name of the container that triggered\nthe event) or if no container name is specified \"spec.containers[2]\" (container with\nindex 2 in this pod). This syntax is chosen only to have some well-defined way of\nreferencing a part of an object.",
+                      "type": "string"
+                    },
+                    "kind": {
+                      "description": "Kind of the referent.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds",
+                      "type": "string"
+                    },
+                    "name": {
+                      "description": "Name of the referent.\nMore info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names",
+                      "type": "string"
+                    },
+                    "namespace": {
+                      "description": "Namespace of the referent.\nMore info: https://kubernetes.io/docs/concepts/overview/working-with-objects/namespaces/",
+                      "type": "string"
+                    },
+                    "resourceVersion": {
+                      "description": "Specific resourceVersion to which this reference is made, if any.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#concurrency-control-and-consistency",
+                      "type": "string"
+                    },
+                    "uid": {
+                      "description": "UID of the referent.\nMore info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#uids",
+                      "type": "string"
+                    }
+                  },
+                  "additionalProperties": false,
+                  "x-kubernetes-map-type": "atomic"
+                }
               }
             },
             "additionalProperties": false

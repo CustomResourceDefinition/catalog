@@ -9,7 +9,7 @@ This page lists missing CRD validation schemas that are present in alternative c
 
 | Coverage | Schemas in theirs | Schemas in /schema | Ignored Missing Schemas |
 | --- | --- | --- | --- |
-| 99.48% | 4577 | 13611 | 91 |
+| 99.65% | 4577 | 13619 | 91 |
 
 ### Missing Schemas
 
@@ -40,26 +40,9 @@ This page lists missing CRD validation schemas that are present in alternative c
 | clusternetworkpolicy | v1alpha1 |
 | clusterpolicyendpoint | v1alpha1 |
 
-| rds.valkey.buf.red | |
-| --- | --- |
-| valkey | v1alpha1 |
-
 | secret-sync.gke.io | |
 | --- | --- |
 | secretsync | v1 |
-
-| stunner.l7mp.io | |
-| --- | --- |
-| siptrunk | v1alpha1 |
-| tcproute | v1 |
-| turnroute | v1 |
-
-| valkey.buf.red | |
-| --- | --- |
-| cluster | v1alpha1 |
-| failover | v1alpha1 |
-| sentinel | v1alpha1 |
-| user | v1alpha1 |
 
 ### Ignored Schemas
 

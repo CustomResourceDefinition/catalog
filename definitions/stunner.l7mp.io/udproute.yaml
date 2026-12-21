@@ -1,8 +1,9 @@
+---
 apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
   annotations:
-    controller-gen.kubebuilder.io/version: v0.16.5
+    controller-gen.kubebuilder.io/version: v0.20.1
   name: udproutes.stunner.l7mp.io
 spec:
   group: stunner.l7mp.io
@@ -117,8 +118,17 @@ spec:
                   ParentRef of the Route.
                   </gateway:experimental:description>
 
+                  <gateway:util:excludeFromCRD>
+                  Ensures that when the same parent is referenced more than once, each reference
+                  carries a distinct, non-empty sectionName. The first rule enforces consistency
+                  (all refs specify sectionName or none do), the second enforces uniqueness.
+                  </gateway:util:excludeFromCRD>
                   <gateway:standard:validation:XValidation:message="sectionName must be specified when parentRefs includes 2 or more references to the same parent",rule="self.all(p1, self.all(p2, p1.group == p2.group && p1.kind == p2.kind && p1.name == p2.name && (((!has(p1.__namespace__) || p1.__namespace__ == '') && (!has(p2.__namespace__) || p2.__namespace__ == '')) || (has(p1.__namespace__) && has(p2.__namespace__) && p1.__namespace__ == p2.__namespace__ )) ? ((!has(p1.sectionName) || p1.sectionName == '') == (!has(p2.sectionName) || p2.sectionName == '')) : true))">
                   <gateway:standard:validation:XValidation:message="sectionName must be unique when parentRefs includes 2 or more references to the same parent",rule="self.all(p1, self.exists_one(p2, p1.group == p2.group && p1.kind == p2.kind && p1.name == p2.name && (((!has(p1.__namespace__) || p1.__namespace__ == '') && (!has(p2.__namespace__) || p2.__namespace__ == '')) || (has(p1.__namespace__) && has(p2.__namespace__) && p1.__namespace__ == p2.__namespace__ )) && (((!has(p1.sectionName) || p1.sectionName == '') && (!has(p2.sectionName) || p2.sectionName == '')) || (has(p1.sectionName) && has(p2.sectionName) && p1.sectionName == p2.sectionName))))">
+                  <gateway:util:excludeFromCRD>
+                  Experimental variants of the above rules that additionally require the combination
+                  of sectionName and port to be consistently specified and unique across refs.
+                  </gateway:util:excludeFromCRD>
                   <gateway:experimental:validation:XValidation:message="sectionName or port must be specified when parentRefs includes 2 or more references to the same parent",rule="self.all(p1, self.all(p2, p1.group == p2.group && p1.kind == p2.kind && p1.name == p2.name && (((!has(p1.__namespace__) || p1.__namespace__ == '') && (!has(p2.__namespace__) || p2.__namespace__ == '')) || (has(p1.__namespace__) && has(p2.__namespace__) && p1.__namespace__ == p2.__namespace__)) ? ((!has(p1.sectionName) || p1.sectionName == '') == (!has(p2.sectionName) || p2.sectionName == '') && (!has(p1.port) || p1.port == 0) == (!has(p2.port) || p2.port == 0)): true))">
                   <gateway:experimental:validation:XValidation:message="sectionName or port must be unique when parentRefs includes 2 or more references to the same parent",rule="self.all(p1, self.exists_one(p2, p1.group == p2.group && p1.kind == p2.kind && p1.name == p2.name && (((!has(p1.__namespace__) || p1.__namespace__ == '') && (!has(p2.__namespace__) || p2.__namespace__ == '')) || (has(p1.__namespace__) && has(p2.__namespace__) && p1.__namespace__ == p2.__namespace__ )) && (((!has(p1.sectionName) || p1.sectionName == '') && (!has(p2.sectionName) || p2.sectionName == '')) || ( has(p1.sectionName) && has(p2.sectionName) && p1.sectionName == p2.sectionName)) && (((!has(p1.port) || p1.port == 0) && (!has(p2.port) || p2.port == 0)) || (has(p1.port) && has(p2.port) && p1.port == p2.port))))">
                 items:
@@ -270,25 +280,25 @@ spec:
                   type: object
                 maxItems: 32
                 type: array
+                x-kubernetes-list-type: atomic
               rules:
-                description: Rules are a list of UDP matchers and actions.
+                description: Rules are a list of matchers and actions.
                 items:
-                  description: UDPRouteRule is the configuration for a given rule.
+                  description: RouteRule is the configuration for a given rule.
                   properties:
                     backendRefs:
                       description: |-
                         BackendRefs defines the backend(s) where matching requests should be
-                        sent. UDPRouteRules correctly handle port ranges.
+                        sent. RouteRules correctly handle port ranges.
                       items:
                         description: BackendRef defines how a Route should forward
                           a request to a Kubernetes resource.
                         properties:
                           endPort:
-                            description: EndPort specifies the upper threshold of
-                              the port-range. Only considered of port is also specified.
+                            description: |-
+                              EndPort is the end of the port range [port, endPort] the dataplane admits the peers of the
+                              backend at. Only considered if port is also specified.
                             format: int32
-                            maximum: 65535
-                            minimum: 1
                             type: integer
                           group:
                             default: ""
@@ -322,13 +332,11 @@ spec:
                             type: string
                           port:
                             description: |-
-                              Port specifies the destination port number to use for this resource. If port is not
-                              specified, all ports are allowed. If port is defined but endPort is not, allow only
-                              access to the given port. If both are specified, allows access in the port-range [port,
-                              endPort] inclusive.
+                              Port is the port a listener other than TURN dials the backend at: a port of a Service is
+                              dialed at its target port on the pods (a port the Service does not have is dialed as is), a
+                              StaticService at the port itself. TURN listeners ignore it. With endPort, port is also the
+                              start of the port range of the backend; a port alone restricts nothing.
                             format: int32
-                            maximum: 65535
-                            minimum: 1
                             type: integer
                         required:
                         - name
@@ -340,6 +348,26 @@ spec:
                 maxItems: 16
                 minItems: 1
                 type: array
+              useDefaultGateways:
+                description: |-
+                  UseDefaultGateways indicates the default Gateway scope to use for this
+                  Route. If unset (the default) or set to None, the Route will not be
+                  attached to any default Gateway; if set, it will be attached to any
+                  default Gateway supporting the named scope, subject to the usual rules
+                  about which Routes a Gateway is allowed to claim.
+
+                  Think carefully before using this functionality! The set of default
+                  Gateways supporting the requested scope can change over time without
+                  any notice to the Route author, and in many situations it will not be
+                  appropriate to request a default Gateway for a given Route -- for
+                  example, a Route with specific security requirements should almost
+                  certainly not use a default Gateway.
+
+                  <gateway:experimental>
+                enum:
+                - All
+                - None
+                type: string
             required:
             - rules
             type: object
@@ -362,6 +390,29 @@ spec:
 
                   A maximum of 32 Gateways will be represented in this list. An empty list
                   means the route has not been attached to any Gateway.
+
+                  <gateway:util:excludeFromCRD>
+                  Notes for implementors:
+
+                  While parents is not a listType `map`, this is due to the fact that the
+                  list key is not scalar, and Kubernetes is unable to represent this.
+
+                  Parent status MUST be considered to be namespaced by the combination of
+                  the parentRef and controllerName fields, and implementations should keep
+                  the following rules in mind when updating this status:
+
+                  * Implementations MUST update only entries that have a matching value of
+                    `controllerName` for that implementation.
+                  * Implementations MUST NOT update entries with non-matching `controllerName`
+                    fields.
+                  * Implementations MUST treat each `parentRef`` in the Route separately and
+                    update its status based on the relationship with that parent.
+                  * Implementations MUST perform a read-modify-write cycle on this field
+                    before modifying it. That is, when modifying this field, implementations
+                    must be confident they have fetched the most recent version of this field,
+                    and ensure that changes they make are on that recent version.
+
+                  </gateway:util:excludeFromCRD>
                 items:
                   description: |-
                     RouteParentStatus describes the status of a route with respect to an
@@ -385,9 +436,39 @@ spec:
                         There are a number of cases where the "Accepted" condition may not be set
                         due to lack of controller visibility, that includes when:
 
-                        * The Route refers to a non-existent parent.
+                        * The Route refers to a nonexistent parent.
                         * The Route is of a type that the controller does not support.
-                        * The Route is in a namespace the controller does not have access to.
+                        * The Route is in a namespace to which the controller does not have access.
+
+                        <gateway:util:excludeFromCRD>
+
+                        Notes for implementors:
+
+                        Conditions are a listType `map`, which means that they function like a
+                        map with a key of the `type` field _in the k8s apiserver_.
+
+                        This means that implementations must obey some rules when updating this
+                        section.
+
+                        * Implementations MUST perform a read-modify-write cycle on this field
+                          before modifying it. That is, when modifying this field, implementations
+                          must be confident they have fetched the most recent version of this field,
+                          and ensure that changes they make are on that recent version.
+                        * Implementations MUST NOT remove or reorder Conditions that they are not
+                          directly responsible for. For example, if an implementation sees a Condition
+                          with type `special.io/SomeField`, it MUST NOT remove, change or update that
+                          Condition.
+                        * Implementations MUST always _merge_ changes into Conditions of the same Type,
+                          rather than creating more than one Condition of the same Type.
+                        * Implementations MUST always update the `observedGeneration` field of the
+                          Condition to the `metadata.generation` of the Gateway at the time of update creation.
+                        * If the `observedGeneration` of a Condition is _greater than_ the value the
+                          implementation knows about, then it MUST NOT perform the update on that Condition,
+                          but must wait for a future reconciliation and status update. (The assumption is that
+                          the implementation's copy of the object is stale and an update will be re-triggered
+                          if relevant.)
+
+                        </gateway:util:excludeFromCRD>
                       items:
                         description: Condition contains details for one aspect of
                           the current state of this API Resource.
@@ -606,11 +687,13 @@ spec:
                       - name
                       type: object
                   required:
+                  - conditions
                   - controllerName
                   - parentRef
                   type: object
                 maxItems: 32
                 type: array
+                x-kubernetes-list-type: atomic
             required:
             - parents
             type: object
@@ -621,3 +704,4 @@ spec:
     storage: true
     subresources:
       status: {}
+

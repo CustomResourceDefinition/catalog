@@ -579,7 +579,7 @@
                     "type": "string"
                   },
                   "repositoryURL": {
-                    "description": "RepositoryURL is the URL helm chart repository\nIt can point to a traditional HTTP-based repository or an OCI registry.\nExamples:\n  - HTTP Repository: https://charts.example.com/stable\n  - OCI Registry: oci://registry.example.com/namespace/charts\n  - GitHub Pages: https://\u003cusername\u003e.github.io/\u003crepository\u003e/\n  - Any other valid URL where Helm charts are hosted.\n\nAlternatively, it can be a Flux source reference:\n  \u003cflux source kind\u003e://\u003cflux source namespace\u003e/\u003cflux source name\u003e/\u003cpath\u003e\n\nWhere:\n  - \u003cflux source kind\u003e is the type of Flux source (gitrepository, ocirepository, bucket).\n  - \u003cflux source namespace\u003e and \u003cflux source name\u003e are the namespace and name of the Flux Source in the management cluster.\n  - \u003cpath\u003e is the path within the source repository where the Helm charts are located.\n\nFor instance:\n  gitrepository://flux-system/flux-system/charts/projectsveltos\n\nAssuming there is a Flux GitRepository named 'flux-system' in the 'flux-system' namespace\nsyncing 'https://github.com/projectsveltos/helm-charts.git/', and the Helm charts are\nlocated in the 'charts/projectsveltos' directory of that repository.",
+                    "description": "RepositoryURL is the URL helm chart repository\nIt can point to a traditional HTTP-based repository or an OCI registry.\nExamples:\n  - HTTP Repository: https://charts.example.com/stable\n  - OCI Registry: oci://registry.example.com/namespace/charts\n  - GitHub Pages: https://\u003cusername\u003e.github.io/\u003crepository\u003e/\n  - Any other valid URL where Helm charts are hosted.\n\nAlternatively, it can be a Flux source reference:\n  \u003cflux source kind\u003e://\u003cflux source namespace\u003e/\u003cflux source name\u003e/\u003cpath\u003e\n\nWhere:\n  - \u003cflux source kind\u003e is the type of Flux source (gitrepository, ocirepository, bucket).\n  - \u003cflux source namespace\u003e and \u003cflux source name\u003e are the namespace and name of the Flux Source in the management cluster.\n  - \u003cpath\u003e is the path within the source repository where the Helm charts are located.\n\nFor instance:\n  gitrepository://flux-system/flux-system/charts/projectsveltos\n\nAssuming there is a Flux GitRepository named 'flux-system' in the 'flux-system' namespace\nsyncing 'https://github.com/projectsveltos/helm-charts.git/', and the Helm charts are\nlocated in the 'charts/projectsveltos' directory of that repository.\n\nWhen the HelmChart is part of a Profile, \u003cflux source namespace\u003e is always set to the\nProfile namespace, whatever value is specified.",
                     "type": "string",
                     "minLength": 1
                   },
@@ -2250,6 +2250,53 @@
                 "type": "string",
                 "format": "date-time"
               },
+              "referenceHashes": {
+                "description": "ReferenceHashes records, for each resource the feature configuration depends on (referenced\nConfigMaps, Secrets and sources, templateResourceRefs), a short hash of its content at the time\nHash was computed. Comparing it with the current content tells which resource changed when the\nfeature has changes not deployed yet (see ClusterSummary Status.PendingFeatures).\nIt always describes the configuration Hash was computed from. Not used by the Helm feature:\nHelmReleaseSummaries already records the same information.",
+                "type": "array",
+                "items": {
+                  "description": "ReferenceHash is a short hash of the content of a resource a feature depends on.",
+                  "type": "object",
+                  "required": [
+                    "hash",
+                    "kind",
+                    "name",
+                    "source"
+                  ],
+                  "properties": {
+                    "hash": {
+                      "description": "Hash is a short hash of the content of the resource",
+                      "type": "string"
+                    },
+                    "kind": {
+                      "description": "Kind of the resource",
+                      "type": "string"
+                    },
+                    "name": {
+                      "description": "Name of the resource",
+                      "type": "string"
+                    },
+                    "namespace": {
+                      "description": "Namespace of the resource. Empty for cluster scoped resources.",
+                      "type": "string"
+                    },
+                    "source": {
+                      "description": "Source tells where the resource is referenced from",
+                      "type": "string",
+                      "enum": [
+                        "PolicyRef",
+                        "KustomizationRef",
+                        "TemplateResourceRef"
+                      ]
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "x-kubernetes-list-type": "atomic"
+              },
+              "referencesRecorded": {
+                "description": "ReferencesRecorded is true when ReferenceHashes was recorded together with Hash. An empty\nReferenceHashes then means the feature depends on no resource. It is false for a feature last\ndeployed by a version that did not record ReferenceHashes.",
+                "type": "boolean"
+              },
               "resourceSummaryDeployed": {
                 "description": "ResourceSummaryDeployed tracks whether a ResourceSummary was deployed\nto the managed cluster for drift detection. nil means unknown (upgrade\nscenario); true means currently deployed; false means removed.",
                 "type": "boolean"
@@ -2384,10 +2431,102 @@
           },
           "x-kubernetes-list-type": "atomic"
         },
+        "lastHandledRequest": {
+          "description": "LastHandledRequest is the value of the profile.projectsveltos.io/request annotation\nthe ClusterSummary had the last time it was reconciled with all its features deployed and in sync\nwith the current configuration (spec and content of the referenced resources).\nA client changes what is deployed, then sets a new value for the annotation on the\nProfile/ClusterProfile: once LastHandledRequest is equal to that value, FeatureSummaries\ndescribes the outcome of the change.",
+          "type": "string"
+        },
         "nextReconcileTime": {
           "description": "NextReconcileTime is the earliest time when this resource should be reconciled again.\nController skips reconciliation if current time is before this timestamp.\nIf not set, reconciliations will happen as usual.",
           "type": "string",
           "format": "date-time"
+        },
+        "pendingFeatures": {
+          "description": "PendingFeatures lists the features whose desired configuration differs from what is currently\ndeployed. It is only populated while reconciliation is suspended (for instance because the\ncluster is paused): in that state nothing is deployed, so this tells which features will be\nredeployed once reconciliation resumes. It is evaluated each time the ClusterSummary is\nreconciled while suspended, so it reflects the state at that moment. Cleared when reconciliation\nresumes.",
+          "type": "array",
+          "items": {
+            "description": "PendingFeature describes a feature with changes that are not deployed yet.",
+            "type": "object",
+            "required": [
+              "featureID",
+              "reason"
+            ],
+            "properties": {
+              "featureID": {
+                "description": "FeatureID is an identifier of the feature with pending changes",
+                "type": "string",
+                "enum": [
+                  "Resources",
+                  "Helm",
+                  "Kustomize"
+                ]
+              },
+              "items": {
+                "description": "Items lists what changed in the feature configuration, when it can be established.\nFor raw YAML and Kustomize a referenced resource is reported as a whole: which part of it\nchanged is not reported. Changes that cannot be attributed to an item (the profile settings,\nor content fetched from a remote URL) are not listed.",
+                "type": "array",
+                "items": {
+                  "description": "PendingItem describes one change not deployed yet.",
+                  "type": "object",
+                  "required": [
+                    "change",
+                    "kind",
+                    "name"
+                  ],
+                  "properties": {
+                    "change": {
+                      "description": "Change is what happened to the item",
+                      "type": "string",
+                      "enum": [
+                        "Added",
+                        "Removed",
+                        "Changed"
+                      ]
+                    },
+                    "detail": {
+                      "description": "Detail provides more information, for instance what changed in a HelmChart",
+                      "type": "string"
+                    },
+                    "kind": {
+                      "description": "Kind of the item: the kind of the referenced resource, or HelmChart",
+                      "type": "string"
+                    },
+                    "name": {
+                      "description": "Name of the item. For a HelmChart it is the release name.",
+                      "type": "string"
+                    },
+                    "namespace": {
+                      "description": "Namespace of the item. For a HelmChart it is the release namespace.",
+                      "type": "string"
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "x-kubernetes-list-type": "atomic"
+              },
+              "itemsTruncated": {
+                "description": "ItemsTruncated is true when more than MaxPendingItems items changed, so Items is not complete.",
+                "type": "boolean"
+              },
+              "message": {
+                "description": "Message provides more information. Set when Reason is EvaluationFailed, or when Items does not\ntell the whole story (for instance Items is empty because what changed cannot be attributed\nto a referenced resource).",
+                "type": "string"
+              },
+              "reason": {
+                "description": "Reason is why the feature has pending changes",
+                "type": "string",
+                "enum": [
+                  "ConfigurationChanged",
+                  "NotDeployed",
+                  "PendingRemoval",
+                  "EvaluationFailed"
+                ]
+              }
+            },
+            "additionalProperties": false
+          },
+          "x-kubernetes-list-map-keys": [
+            "featureID"
+          ],
+          "x-kubernetes-list-type": "map"
         },
         "reconciliationSuspended": {
           "description": "ReconciliationSuspended indicates whether the reconciliation loop for this\nClusterSummary is currently paused due to an external action (e.g., a user annotation).\nWhen true, the status will not be updated unless the pause is lifted.",
