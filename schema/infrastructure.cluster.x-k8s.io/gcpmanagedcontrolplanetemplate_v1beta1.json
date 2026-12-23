@@ -43,16 +43,68 @@
                     "project_singleton_policy_enforce"
                   ]
                 },
+                "clusterName": {
+                  "description": "ClusterName allows you to specify the name of the GKE cluster.\nIf you don't specify a name then a default name will be created\nbased on the namespace and name of the managed control plane.",
+                  "type": "string"
+                },
                 "clusterNetwork": {
                   "description": "ClusterNetwork define the cluster network.",
                   "type": "object",
                   "properties": {
+                    "datapathProvider": {
+                      "description": "DatapathProvider represents the desired datapath provider for the GKE cluster.\nIf unspecified, GKE uses the default IPTables-based kube-proxy implementation.\nThis field is immutable once the cluster has been created, and is always\n\"advanced\" (Dataplane V2) for Autopilot clusters.",
+                      "type": "string",
+                      "enum": [
+                        "legacy",
+                        "advanced"
+                      ]
+                    },
+                    "dnsConfig": {
+                      "description": "DNSConfig represents the cluster DNS configuration for the GKE cluster.\nOnce set, it cannot be removed entirely, though its contents may be changed.",
+                      "type": "object",
+                      "properties": {
+                        "clusterDNS": {
+                          "description": "ClusterDNS represents which in-cluster DNS provider should be used.\nIf not specified, defaults to the GKE default DNS provider (kube-dns).",
+                          "type": "string",
+                          "enum": [
+                            "platform",
+                            "cloud-dns",
+                            "kube-dns"
+                          ]
+                        },
+                        "clusterDNSDomain": {
+                          "description": "ClusterDNSDomain is the suffix used for all GKE cluster service records.",
+                          "type": "string"
+                        },
+                        "clusterDNSScope": {
+                          "description": "ClusterDNSScope represents the scope of access to the GKE cluster DNS records.\nIf not specified, defaults to cluster scope.",
+                          "type": "string",
+                          "enum": [
+                            "cluster",
+                            "vpc"
+                          ]
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "gatewayAPIChannel": {
+                      "description": "GatewayAPIChannel controls whether the GKE-managed Gateway API controller\nis enabled on the cluster, and which release channel it runs on.",
+                      "type": "string",
+                      "enum": [
+                        "disabled",
+                        "standard"
+                      ]
+                    },
                     "pod": {
                       "description": "Pod defines the range of CIDRBlock list from where it gets the IP address.",
                       "type": "object",
                       "properties": {
                         "cidrBlock": {
                           "description": "CidrBlock is where all pods in the cluster are assigned an IP address from this range. Enter a range\n(in CIDR notation) within a network range, a mask, or leave this field blank to use a default range.\nThis setting is permanent.",
+                          "type": "string"
+                        },
+                        "secondaryRangeName": {
+                          "description": "SecondaryRangeName is the name of the existing secondary range in the cluster's subnetwork to\nuse for pod IP addresses. The range must already exist on the subnet. Only applicable if\nUseIPAliases is true. Mutually exclusive with CidrBlock. This setting is permanent.",
                           "type": "string"
                         }
                       },
@@ -91,6 +143,10 @@
                       "properties": {
                         "cidrBlock": {
                           "description": "CidrBlock is where cluster services will be assigned an IP address from this IP address range. Enter a range\n(in CIDR notation) within a network range, a mask, or leave this field blank to use a default range.\nThis setting is permanent.",
+                          "type": "string"
+                        },
+                        "secondaryRangeName": {
+                          "description": "SecondaryRangeName is the name of the existing secondary range in the cluster's subnetwork to\nuse for service cluster IPs. The range must already exist on the subnet. Only applicable if\nUseIPAliases is true. Mutually exclusive with CidrBlock. This setting is permanent.",
                           "type": "string"
                         }
                       },
@@ -189,6 +245,24 @@
                   },
                   "additionalProperties": false
                 },
+                "monitoringConfig": {
+                  "description": "MonitoringConfig represents configuration of the monitoring feature of the GKE cluster.",
+                  "type": "object",
+                  "properties": {
+                    "managedPrometheusConfig": {
+                      "description": "ManagedPrometheusConfig configures Google Cloud Managed Service for Prometheus for the cluster.",
+                      "type": "object",
+                      "properties": {
+                        "enabled": {
+                          "description": "Enabled controls whether Google Cloud Managed Service for Prometheus is enabled for the cluster.\nGKE enables this by default; set to false to disable it. This field cannot be set on Autopilot clusters.",
+                          "type": "boolean"
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  },
+                  "additionalProperties": false
+                },
                 "monitoringService": {
                   "description": "MonitoringService represents configuration of monitoring service feature of the GKE cluster.\nPossible values: none, monitoring.googleapis.com/kubernetes (default).\nValue is ignored when enableAutopilot = true.",
                   "type": "string"
@@ -205,6 +279,94 @@
                     "regular",
                     "stable",
                     "extended"
+                  ]
+                },
+                "secretManagerConfig": {
+                  "description": "SecretManagerConfig configures the GKE Secret Manager add-on, which\nlets workloads mount secrets from Google Secret Manager via a CSI\ndriver. This feature is left alone if this field is not set and disabled\nonly if `enabled: false` is set.",
+                  "type": "object",
+                  "properties": {
+                    "enabled": {
+                      "description": "Enabled indicates whether the Secret Manager add-on is enabled for this\nGKE cluster.",
+                      "type": "boolean"
+                    },
+                    "rotationConfig": {
+                      "description": "RotationConfig configures automatic rotation of secrets cached by the\nSecret Manager add-on.",
+                      "type": "object",
+                      "properties": {
+                        "enabled": {
+                          "description": "Enabled indicates whether automatic rotation of cached secrets is\nenabled.",
+                          "type": "boolean"
+                        },
+                        "rotationInterval": {
+                          "description": "RotationInterval is how often cached secrets are refreshed from Secret\nManager. GKE defaults to 2 minutes if unset.",
+                          "type": "string",
+                          "x-kubernetes-validations": [
+                            {
+                              "rule": "duration(self) \u003e= duration('60s')",
+                              "message": "rotationInterval must be at least 60s"
+                            }
+                          ]
+                        }
+                      },
+                      "additionalProperties": false,
+                      "x-kubernetes-validations": [
+                        {
+                          "rule": "!has(self.rotationInterval) || (has(self.enabled) \u0026\u0026 self.enabled)",
+                          "message": "rotationInterval requires enabled: true"
+                        }
+                      ]
+                    }
+                  },
+                  "additionalProperties": false,
+                  "x-kubernetes-validations": [
+                    {
+                      "rule": "!has(self.rotationConfig) || (has(self.enabled) \u0026\u0026 self.enabled)",
+                      "message": "rotationConfig requires enabled: true"
+                    }
+                  ]
+                },
+                "secretSyncConfig": {
+                  "description": "SecretSyncConfig configures the GKE Secret Manager sync feature, which\nsynchronizes secrets from Google Secret Manager into native\nKubernetes Secrets. This feature is left alone if this field is not set and disabled\nonly if `enabled: false` is set.",
+                  "type": "object",
+                  "properties": {
+                    "enabled": {
+                      "description": "Enabled indicates whether Secret Manager sync is enabled for this GKE\ncluster.",
+                      "type": "boolean"
+                    },
+                    "rotationConfig": {
+                      "description": "RotationConfig configures automatic re-sync of secrets synced by\nSecret Manager sync.",
+                      "type": "object",
+                      "properties": {
+                        "enabled": {
+                          "description": "Enabled indicates whether automatic re-sync of synced secrets is\nenabled.",
+                          "type": "boolean"
+                        },
+                        "rotationInterval": {
+                          "description": "RotationInterval is how often synced secrets are checked for new\nversions in Secret Manager. GKE defaults to 2 minutes if unset.",
+                          "type": "string",
+                          "x-kubernetes-validations": [
+                            {
+                              "rule": "duration(self) \u003e= duration('60s')",
+                              "message": "rotationInterval must be at least 60s"
+                            }
+                          ]
+                        }
+                      },
+                      "additionalProperties": false,
+                      "x-kubernetes-validations": [
+                        {
+                          "rule": "!has(self.rotationInterval) || (has(self.enabled) \u0026\u0026 self.enabled)",
+                          "message": "rotationInterval requires enabled: true"
+                        }
+                      ]
+                    }
+                  },
+                  "additionalProperties": false,
+                  "x-kubernetes-validations": [
+                    {
+                      "rule": "!has(self.rotationConfig) || (has(self.enabled) \u0026\u0026 self.enabled)",
+                      "message": "rotationConfig requires enabled: true"
+                    }
                   ]
                 }
               },

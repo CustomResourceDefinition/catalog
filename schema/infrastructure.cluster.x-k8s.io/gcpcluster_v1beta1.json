@@ -81,6 +81,72 @@
               "maxLength": 16,
               "pattern": "(^[1-9][0-9]{0,31}$)|(^[a-z][a-z0-9-]{4,28}[a-z0-9]$)"
             },
+            "healthCheck": {
+              "description": "HealthCheck defines health check configuration for the load balancer.\nThis configuration applies to health checks for both the external and\ninternal load balancers. The health check always probes the load balancer\nbackend port, which is configured via network.loadBalancerBackendPort and\ndefaults to 6443.",
+              "type": "object",
+              "required": [
+                "checkIntervalSec",
+                "healthyThreshold",
+                "timeoutSec",
+                "unhealthyThreshold"
+              ],
+              "properties": {
+                "checkIntervalSec": {
+                  "description": "CheckIntervalSec is the time interval between health check probes, in seconds.",
+                  "type": "integer",
+                  "format": "int64",
+                  "maximum": 300,
+                  "minimum": 1
+                },
+                "healthyThreshold": {
+                  "description": "HealthyThreshold is the number of consecutive successful health checks\nbefore an unhealthy instance is marked healthy.",
+                  "type": "integer",
+                  "format": "int64",
+                  "maximum": 10,
+                  "minimum": 1
+                },
+                "protocol": {
+                  "description": "Protocol is the protocol used to probe the API server backends.\nSupported values are HTTPS and TCP. Defaults to HTTPS.",
+                  "type": "string",
+                  "default": "HTTPS",
+                  "enum": [
+                    "HTTPS",
+                    "TCP"
+                  ]
+                },
+                "requestPath": {
+                  "description": "RequestPath is the request path of the HTTPS health check request.\nMay only be set when protocol is HTTPS. Defaults to /readyz.",
+                  "type": "string",
+                  "maxLength": 1024,
+                  "pattern": "^/.*$"
+                },
+                "timeoutSec": {
+                  "description": "TimeoutSec is the maximum time to wait for a health check response, in seconds.\nMust be less than or equal to checkIntervalSec.",
+                  "type": "integer",
+                  "format": "int64",
+                  "maximum": 300,
+                  "minimum": 1
+                },
+                "unhealthyThreshold": {
+                  "description": "UnhealthyThreshold is the number of consecutive failed health checks\nbefore a healthy instance is marked unhealthy.",
+                  "type": "integer",
+                  "format": "int64",
+                  "maximum": 10,
+                  "minimum": 1
+                }
+              },
+              "additionalProperties": false,
+              "x-kubernetes-validations": [
+                {
+                  "rule": "self.timeoutSec \u003c= self.checkIntervalSec",
+                  "message": "timeoutSec must be less than or equal to checkIntervalSec"
+                },
+                {
+                  "rule": "!has(self.requestPath) || self.protocol == 'HTTPS'",
+                  "message": "requestPath may only be set when protocol is HTTPS"
+                }
+              ]
+            },
             "internalLoadBalancer": {
               "description": "InternalLoadBalancer is the configuration for an Internal Passthrough Network Load Balancer.",
               "type": "object",
@@ -130,7 +196,7 @@
               "type": "object",
               "properties": {
                 "defaultRulesManagement": {
-                  "description": "DefaultRulesManagement determines the management policy for the default firewall rules\ncreated by the controller. DefaultRulesManagement has no effect on user specified firewall\nrules. DefaultRulesManagement has no effect when a HostProject is specified.\n\"Managed\": The controller will create and manage firewall rules.\n\"Unmanaged\": The controller will not create or modify any firewall rules. If\nthe RulesManagement is changed from Managed to Unmanaged after the firewall rules\nhave been created, then the firewall rules will not be deleted.\n\nDefaults to \"Managed\".",
+                  "description": "DefaultRulesManagement determines the management policy for the default firewall rules\ncreated by the controller. DefaultRulesManagement has no effect on user specified firewall\nrules. DefaultRulesManagement has no effect when a HostProject is specified, because the\ncontroller never creates default firewall rules for a shared VPC network.\n\"Managed\": The controller creates and manages the default firewall rules.\n\"Unmanaged\": The controller does not create or modify the default firewall rules.\nChanging DefaultRulesManagement from Managed to Unmanaged after the default rules have\nbeen created deletes them: the rules the controller created are recorded in\nstatus.network.firewallRules, and every recorded rule the spec no longer asks for is\ndeleted on the next reconcile.\n\nDefaults to \"Managed\".",
                   "type": "string",
                   "default": "Managed",
                   "enum": [
@@ -139,7 +205,7 @@
                   ]
                 },
                 "firewallRules": {
-                  "description": "FirewallRules is a list of additional firewall rules to create. FirewallRules has no effect\nwhen a HostProject is specified.",
+                  "description": "FirewallRules is a list of additional firewall rules to create. When a HostProject is\nspecified, the rules are created in the host project, which owns the shared network, so\nthe controller requires permission to manage firewall rules in that project.",
                   "type": "array",
                   "maxItems": 50,
                   "items": {
@@ -185,7 +251,7 @@
                         }
                       },
                       "denied": {
-                        "description": "Denied is the list of DENY rules specified by this firewall. Each rule\nspecifies a protocol and port-range tuple that describes a denied\nconnection. When a conflict applies between the Denied and Allowed fields,\nthe Denied field will take precedent.",
+                        "description": "Denied is the list of DENY rules specified by this firewall. Each rule\nspecifies a protocol and port-range tuple that describes a denied\nconnection. A firewall rule must specify either allowed or denied, not both.",
                         "type": "array",
                         "maxItems": 1024,
                         "minItems": 0,
@@ -249,27 +315,20 @@
                         "description": "Direction is the direction of traffic to which this firewall applies, either\n`Ingress` or `Egress`. The default is `Ingress`. For `Egress` traffic, you\ncannot specify the sourceTags fields.\n\nPossible values:\n  \"Egress\" - Indicates that firewall should apply to outgoing traffic.\n  \"Ingress\" - Indicates that firewall should apply to incoming traffic.",
                         "type": "string",
                         "default": "Ingress",
-                        "allOf": [
-                          {
-                            "enum": [
-                              "Ingress",
-                              "Egress"
-                            ]
-                          },
-                          {
-                            "enum": [
-                              "Ingress",
-                              "Egress"
-                            ]
-                          }
+                        "enum": [
+                          "Ingress",
+                          "Egress"
                         ]
                       },
                       "name": {
-                        "description": "Name is the name of the resource; provided by the client when the resource is\ncreated. The name must be 1-63 characters long, and comply with RFC1035.\nSpecifically, the name must be 1-63 characters long and match the regular\nexpression `[a-z]([-a-z0-9]*[a-z0-9])?`. The first character must be a\nlowercase letter, and all following characters (except for the last\ncharacter) must be a dash, lowercase letter, or digit. The last character\nmust be a lowercase letter or digit.\nIf the firewall does not begin with the cluster name, then the cluster name\nwill be prepended during the creation of the firewall rule.",
-                        "type": "string"
+                        "description": "Name is the name of the resource; provided by the client when the resource is\ncreated. The name must be 1-63 characters long, and comply with RFC1035.\nSpecifically, the name must be 1-63 characters long and match the regular\nexpression `[a-z]([-a-z0-9]*[a-z0-9])?`. The first character must be a\nlowercase letter, and all following characters (except for the last\ncharacter) must be a dash, lowercase letter, or digit. The last character\nmust be a lowercase letter or digit.\nIf the firewall does not begin with the cluster name, then the cluster name\nwill be prepended during the creation of the firewall rule.\nWhen the name is not provided, the name is generated from the infrastructure\nidentifier of the cluster followed by a generated set of characters. The\ngenerated name is derived from the rule, so it is stable across reconciles, and\nis truncated so that it never exceeds 63 characters.",
+                        "type": "string",
+                        "maxLength": 63,
+                        "minLength": 1,
+                        "pattern": "^[a-z]([-a-z0-9]*[a-z0-9])?$"
                       },
                       "priority": {
-                        "description": "Priority is the priority for this rule. This is an integer between `0` and\n`65535`, both inclusive. The default value is `1000`. Relative priorities\ndetermine which rule takes effect if multiple rules apply. Lower values\nindicate higher priority. For example, a rule with priority `0` has higher\nprecedence than a rule with priority `1`. DENY rules take precedence over\nALLOW rules if they have equal priority. Note that VPC networks have implied\nrules with a priority of `65535`. To avoid conflicts with the implied rules,\nuse a priority number less than `65535`.",
+                        "description": "Priority is the priority for this rule. This is an integer between `1` and\n`65535`, both inclusive. The default value is `1000`. Relative priorities\ndetermine which rule takes effect if multiple rules apply. Lower values\nindicate higher priority. For example, a rule with priority `1` has higher\nprecedence than a rule with priority `2`. DENY rules take precedence over\nALLOW rules if they have equal priority. Note that VPC networks have implied\nrules with a priority of `65535`. To avoid conflicts with the implied rules,\nuse a priority number less than `65535`.",
                         "type": "integer",
                         "default": 1000,
                         "maximum": 65535,
@@ -317,7 +376,29 @@
                         }
                       }
                     },
-                    "additionalProperties": false
+                    "additionalProperties": false,
+                    "x-kubernetes-validations": [
+                      {
+                        "rule": "self.direction != 'Egress' || !has(self.sourceRanges) || size(self.sourceRanges) == 0",
+                        "message": "sourceRanges cannot be set for Egress rules"
+                      },
+                      {
+                        "rule": "self.direction != 'Egress' || !has(self.sourceTags) || size(self.sourceTags) == 0",
+                        "message": "sourceTags cannot be set for Egress rules"
+                      },
+                      {
+                        "rule": "self.direction != 'Ingress' || !has(self.destinationRanges) || size(self.destinationRanges) == 0",
+                        "message": "destinationRanges cannot be set for Ingress rules"
+                      },
+                      {
+                        "rule": "!(has(self.allowed) \u0026\u0026 size(self.allowed) \u003e 0 \u0026\u0026 has(self.denied) \u0026\u0026 size(self.denied) \u003e 0)",
+                        "message": "allowed and denied cannot both be set in the same rule"
+                      },
+                      {
+                        "rule": "(has(self.allowed) \u0026\u0026 size(self.allowed) \u003e 0) || (has(self.denied) \u0026\u0026 size(self.denied) \u003e 0)",
+                        "message": "at least one of allowed or denied must be set"
+                      }
+                    ]
                   }
                 }
               },
@@ -430,6 +511,7 @@
         "resourceManagerTags": {
           "description": "ResourceManagerTags is an optional set of tags to apply to GCP resources managed\nby the GCP provider. GCP supports a maximum of 50 tags per resource.",
           "type": "array",
+          "maxItems": 50,
           "items": {
             "description": "ResourceManagerTag is a tag to apply to GCP resources managed by the GCP provider.",
             "type": "object",
@@ -462,7 +544,12 @@
               }
             },
             "additionalProperties": false
-          }
+          },
+          "x-kubernetes-list-map-keys": [
+            "parentID",
+            "key"
+          ],
+          "x-kubernetes-list-type": "map"
         },
         "serviceEndpoints": {
           "description": "ServiceEndpoints contains the custom GCP Service Endpoint urls for each applicable service.\nFor instance, the user can specify a new endpoint for the compute service.",
@@ -505,6 +592,54 @@
         "ready"
       ],
       "properties": {
+        "conditions": {
+          "description": "conditions defines current service state of the GCPCluster.",
+          "type": "array",
+          "items": {
+            "description": "Condition defines an observation of a Cluster API resource operational state.",
+            "type": "object",
+            "required": [
+              "lastTransitionTime",
+              "status",
+              "type"
+            ],
+            "properties": {
+              "lastTransitionTime": {
+                "description": "lastTransitionTime is the last time the condition transitioned from one status to another.\nThis should be when the underlying condition changed. If that is not known, then using the time when\nthe API field changed is acceptable.",
+                "type": "string",
+                "format": "date-time"
+              },
+              "message": {
+                "description": "message is a human readable message indicating details about the transition.\nThis field may be empty.",
+                "type": "string",
+                "maxLength": 10240,
+                "minLength": 1
+              },
+              "reason": {
+                "description": "reason is the reason for the condition's last transition in CamelCase.\nThe specific API may choose whether or not this field is considered a guaranteed API.\nThis field may be empty.",
+                "type": "string",
+                "maxLength": 256,
+                "minLength": 1
+              },
+              "severity": {
+                "description": "severity provides an explicit classification of Reason code, so the users or machines can immediately\nunderstand the current situation and act accordingly.\nThe Severity field MUST be set only when Status=False.",
+                "type": "string",
+                "maxLength": 32
+              },
+              "status": {
+                "description": "status of the condition, one of True, False, Unknown.",
+                "type": "string"
+              },
+              "type": {
+                "description": "type of condition in CamelCase or in foo.example.com/CamelCase.\nMany .condition.type values are consistent across resources like Available, but because arbitrary conditions\ncan be useful (see .node.status.conditions), the ability to deconflict is important.",
+                "type": "string",
+                "maxLength": 256,
+                "minLength": 1
+              }
+            },
+            "additionalProperties": false
+          }
+        },
         "failureDomains": {
           "description": "FailureDomains is a slice of FailureDomains.",
           "type": "object",
@@ -592,8 +727,76 @@
           "additionalProperties": false
         },
         "ready": {
-          "description": "Bastion Instance `json:\"bastion,omitempty\"`",
+          "description": "Ready denotes that the cluster infrastructure is ready.",
           "type": "boolean"
+        },
+        "v1beta2": {
+          "description": "v1beta2 groups all the fields that will be added or modified in GCPCluster's status\nwith the v1beta2 version of the Cluster API contract.",
+          "type": "object",
+          "properties": {
+            "conditions": {
+              "description": "conditions represents the observations of a GCPCluster's current state.\nKnown condition types are Ready.",
+              "type": "array",
+              "maxItems": 32,
+              "items": {
+                "description": "Condition contains details for one aspect of the current state of this API Resource.",
+                "type": "object",
+                "required": [
+                  "lastTransitionTime",
+                  "message",
+                  "reason",
+                  "status",
+                  "type"
+                ],
+                "properties": {
+                  "lastTransitionTime": {
+                    "description": "lastTransitionTime is the last time the condition transitioned from one status to another.\nThis should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.",
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "message": {
+                    "description": "message is a human readable message indicating details about the transition.\nThis may be an empty string.",
+                    "type": "string",
+                    "maxLength": 32768
+                  },
+                  "observedGeneration": {
+                    "description": "observedGeneration represents the .metadata.generation that the condition was set based upon.\nFor instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date\nwith respect to the current state of the instance.",
+                    "type": "integer",
+                    "format": "int64",
+                    "minimum": 0
+                  },
+                  "reason": {
+                    "description": "reason contains a programmatic identifier indicating the reason for the condition's last transition.\nProducers of specific condition types may define expected values and meanings for this field,\nand whether the values are considered a guaranteed API.\nThe value should be a CamelCase string.\nThis field may not be empty.",
+                    "type": "string",
+                    "maxLength": 1024,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$"
+                  },
+                  "status": {
+                    "description": "status of the condition, one of True, False, Unknown.",
+                    "type": "string",
+                    "enum": [
+                      "True",
+                      "False",
+                      "Unknown"
+                    ]
+                  },
+                  "type": {
+                    "description": "type of condition in CamelCase or in foo.example.com/CamelCase.",
+                    "type": "string",
+                    "maxLength": 316,
+                    "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "x-kubernetes-list-map-keys": [
+                "type"
+              ],
+              "x-kubernetes-list-type": "map"
+            }
+          },
+          "additionalProperties": false
         }
       },
       "additionalProperties": false

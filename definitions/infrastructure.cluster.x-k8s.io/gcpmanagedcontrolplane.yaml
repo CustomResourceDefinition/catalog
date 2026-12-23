@@ -2,7 +2,7 @@ apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
   annotations:
-    controller-gen.kubebuilder.io/version: v0.20.0
+    controller-gen.kubebuilder.io/version: v0.21.0
   labels:
     cluster.x-k8s.io/v1beta1: v1beta1
   name: gcpmanagedcontrolplanes.infrastructure.cluster.x-k8s.io
@@ -27,7 +27,7 @@ spec:
     - description: Control plane is ready
       jsonPath: .status.ready
       name: Ready
-      type: string
+      type: boolean
     - description: The current Kubernetes version
       jsonPath: .status.currentVersion
       name: CurrentVersion
@@ -84,6 +84,51 @@ spec:
               clusterNetwork:
                 description: ClusterNetwork define the cluster network.
                 properties:
+                  datapathProvider:
+                    description: |-
+                      DatapathProvider represents the desired datapath provider for the GKE cluster.
+                      If unspecified, GKE uses the default IPTables-based kube-proxy implementation.
+                      This field is immutable once the cluster has been created, and is always
+                      "advanced" (Dataplane V2) for Autopilot clusters.
+                    enum:
+                    - legacy
+                    - advanced
+                    type: string
+                  dnsConfig:
+                    description: |-
+                      DNSConfig represents the cluster DNS configuration for the GKE cluster.
+                      Once set, it cannot be removed entirely, though its contents may be changed.
+                    properties:
+                      clusterDNS:
+                        description: |-
+                          ClusterDNS represents which in-cluster DNS provider should be used.
+                          If not specified, defaults to the GKE default DNS provider (kube-dns).
+                        enum:
+                        - platform
+                        - cloud-dns
+                        - kube-dns
+                        type: string
+                      clusterDNSDomain:
+                        description: ClusterDNSDomain is the suffix used for all GKE
+                          cluster service records.
+                        type: string
+                      clusterDNSScope:
+                        description: |-
+                          ClusterDNSScope represents the scope of access to the GKE cluster DNS records.
+                          If not specified, defaults to cluster scope.
+                        enum:
+                        - cluster
+                        - vpc
+                        type: string
+                    type: object
+                  gatewayAPIChannel:
+                    description: |-
+                      GatewayAPIChannel controls whether the GKE-managed Gateway API controller
+                      is enabled on the cluster, and which release channel it runs on.
+                    enum:
+                    - disabled
+                    - standard
+                    type: string
                   pod:
                     description: Pod defines the range of CIDRBlock list from where
                       it gets the IP address.
@@ -93,6 +138,12 @@ spec:
                           CidrBlock is where all pods in the cluster are assigned an IP address from this range. Enter a range
                           (in CIDR notation) within a network range, a mask, or leave this field blank to use a default range.
                           This setting is permanent.
+                        type: string
+                      secondaryRangeName:
+                        description: |-
+                          SecondaryRangeName is the name of the existing secondary range in the cluster's subnetwork to
+                          use for pod IP addresses. The range must already exist on the subnet. Only applicable if
+                          UseIPAliases is true. Mutually exclusive with CidrBlock. This setting is permanent.
                         type: string
                     type: object
                   privateCluster:
@@ -133,6 +184,12 @@ spec:
                           CidrBlock is where cluster services will be assigned an IP address from this IP address range. Enter a range
                           (in CIDR notation) within a network range, a mask, or leave this field blank to use a default range.
                           This setting is permanent.
+                        type: string
+                      secondaryRangeName:
+                        description: |-
+                          SecondaryRangeName is the name of the existing secondary range in the cluster's subnetwork to
+                          use for service cluster IPs. The range must already exist on the subnet. Only applicable if
+                          UseIPAliases is true. Mutually exclusive with CidrBlock. This setting is permanent.
                         type: string
                     type: object
                   useIPAliases:
@@ -247,6 +304,21 @@ spec:
                       Public IP addresses.
                     type: boolean
                 type: object
+              monitoringConfig:
+                description: MonitoringConfig represents configuration of the monitoring
+                  feature of the GKE cluster.
+                properties:
+                  managedPrometheusConfig:
+                    description: ManagedPrometheusConfig configures Google Cloud Managed
+                      Service for Prometheus for the cluster.
+                    properties:
+                      enabled:
+                        description: |-
+                          Enabled controls whether Google Cloud Managed Service for Prometheus is enabled for the cluster.
+                          GKE enables this by default; set to false to disable it. This field cannot be set on Autopilot clusters.
+                        type: boolean
+                    type: object
+                type: object
               monitoringService:
                 description: |-
                   MonitoringService represents configuration of monitoring service feature of the GKE cluster.
@@ -266,6 +338,84 @@ spec:
                 - stable
                 - extended
                 type: string
+              secretManagerConfig:
+                description: |-
+                  SecretManagerConfig configures the GKE Secret Manager add-on, which
+                  lets workloads mount secrets from Google Secret Manager via a CSI
+                  driver. This feature is left alone if this field is not set and disabled
+                  only if `enabled: false` is set.
+                properties:
+                  enabled:
+                    description: |-
+                      Enabled indicates whether the Secret Manager add-on is enabled for this
+                      GKE cluster.
+                    type: boolean
+                  rotationConfig:
+                    description: |-
+                      RotationConfig configures automatic rotation of secrets cached by the
+                      Secret Manager add-on.
+                    properties:
+                      enabled:
+                        description: |-
+                          Enabled indicates whether automatic rotation of cached secrets is
+                          enabled.
+                        type: boolean
+                      rotationInterval:
+                        description: |-
+                          RotationInterval is how often cached secrets are refreshed from Secret
+                          Manager. GKE defaults to 2 minutes if unset.
+                        type: string
+                        x-kubernetes-validations:
+                        - message: rotationInterval must be at least 60s
+                          rule: duration(self) >= duration('60s')
+                    type: object
+                    x-kubernetes-validations:
+                    - message: 'rotationInterval requires enabled: true'
+                      rule: '!has(self.rotationInterval) || (has(self.enabled) &&
+                        self.enabled)'
+                type: object
+                x-kubernetes-validations:
+                - message: 'rotationConfig requires enabled: true'
+                  rule: '!has(self.rotationConfig) || (has(self.enabled) && self.enabled)'
+              secretSyncConfig:
+                description: |-
+                  SecretSyncConfig configures the GKE Secret Manager sync feature, which
+                  synchronizes secrets from Google Secret Manager into native
+                  Kubernetes Secrets. This feature is left alone if this field is not set and disabled
+                  only if `enabled: false` is set.
+                properties:
+                  enabled:
+                    description: |-
+                      Enabled indicates whether Secret Manager sync is enabled for this GKE
+                      cluster.
+                    type: boolean
+                  rotationConfig:
+                    description: |-
+                      RotationConfig configures automatic re-sync of secrets synced by
+                      Secret Manager sync.
+                    properties:
+                      enabled:
+                        description: |-
+                          Enabled indicates whether automatic re-sync of synced secrets is
+                          enabled.
+                        type: boolean
+                      rotationInterval:
+                        description: |-
+                          RotationInterval is how often synced secrets are checked for new
+                          versions in Secret Manager. GKE defaults to 2 minutes if unset.
+                        type: string
+                        x-kubernetes-validations:
+                        - message: rotationInterval must be at least 60s
+                          rule: duration(self) >= duration('60s')
+                    type: object
+                    x-kubernetes-validations:
+                    - message: 'rotationInterval requires enabled: true'
+                      rule: '!has(self.rotationInterval) || (has(self.enabled) &&
+                        self.enabled)'
+                type: object
+                x-kubernetes-validations:
+                - message: 'rotationConfig requires enabled: true'
+                  rule: '!has(self.rotationConfig) || (has(self.enabled) && self.enabled)'
               version:
                 description: |-
                   Version represents the control plane version of the GKE cluster.
@@ -350,6 +500,74 @@ spec:
                   Ready denotes that the GCPManagedControlPlane API Server is ready to
                   receive requests.
                 type: boolean
+              v1beta2:
+                description: v1beta2 groups all the fields that will be added or modified
+                  in GCPManagedControlPlane's status with the v1beta2 contract.
+                properties:
+                  conditions:
+                    description: conditions represents the observations of a GCPManagedControlPlane's
+                      current state.
+                    items:
+                      description: Condition contains details for one aspect of the
+                        current state of this API Resource.
+                      properties:
+                        lastTransitionTime:
+                          description: |-
+                            lastTransitionTime is the last time the condition transitioned from one status to another.
+                            This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                          format: date-time
+                          type: string
+                        message:
+                          description: |-
+                            message is a human readable message indicating details about the transition.
+                            This may be an empty string.
+                          maxLength: 32768
+                          type: string
+                        observedGeneration:
+                          description: |-
+                            observedGeneration represents the .metadata.generation that the condition was set based upon.
+                            For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                            with respect to the current state of the instance.
+                          format: int64
+                          minimum: 0
+                          type: integer
+                        reason:
+                          description: |-
+                            reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                            Producers of specific condition types may define expected values and meanings for this field,
+                            and whether the values are considered a guaranteed API.
+                            The value should be a CamelCase string.
+                            This field may not be empty.
+                          maxLength: 1024
+                          minLength: 1
+                          pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                          type: string
+                        status:
+                          description: status of the condition, one of True, False,
+                            Unknown.
+                          enum:
+                          - "True"
+                          - "False"
+                          - Unknown
+                          type: string
+                        type:
+                          description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                          maxLength: 316
+                          pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                          type: string
+                      required:
+                      - lastTransitionTime
+                      - message
+                      - reason
+                      - status
+                      - type
+                      type: object
+                    maxItems: 32
+                    type: array
+                    x-kubernetes-list-map-keys:
+                    - type
+                    x-kubernetes-list-type: map
+                type: object
               version:
                 description: Version represents the version of the GKE control plane.
                 type: string

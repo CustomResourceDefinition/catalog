@@ -38,14 +38,22 @@
                     "type": "string"
                   }
                 },
+                "architectureTaintBehavior": {
+                  "description": "ArchitectureTaintBehavior controls GKE's default architecture taint on the nodes of this\nnode pool. GKE taints ARM64 nodes kubernetes.io/arch=arm64:NoSchedule unless this is set\nto none. Left unset, GKE keeps its own default, which applies the taint.",
+                  "type": "string",
+                  "enum": [
+                    "none",
+                    "arm"
+                  ]
+                },
                 "diskSizeGB": {
-                  "description": "DiskSizeGB is size of the disk attached to each node,\nspecified in GB.",
+                  "description": "DiskSizeGB is size of the disk attached to each node,\nspecified in GB.\n\nDeprecated: DiskSizeGB duplicates DiskSizeGb (both configure the same\nunderlying GKE node pool disk size) and is retained only for backward\ncompatibility with existing resources that already set it. This field\nremains immutable and will not gain new functionality; use DiskSizeGb\nfor new manifests. If both fields are set, DiskSizeGb takes precedence.",
                   "type": "integer",
                   "format": "int64",
                   "minimum": 10
                 },
                 "diskSizeGb": {
-                  "description": "DiskSizeGb is the size of the disk attached to each node, specified in GB.\nThe smallest allowed disk size is 10GB. If unspecified, the default disk size is 100GB.",
+                  "description": "DiskSizeGb is the size of the disk attached to each node, specified in GB.\nThe smallest allowed disk size is 10GB. If unspecified, the default disk size is 100GB.\nIf DiskSizeGB is also set, DiskSizeGb takes precedence.",
                   "type": "integer",
                   "format": "int32"
                 },
@@ -55,7 +63,8 @@
                   "enum": [
                     "pd-standard",
                     "pd-ssd",
-                    "pd-balanced"
+                    "pd-balanced",
+                    "hyperdisk-balanced"
                   ]
                 },
                 "imageType": {
@@ -63,7 +72,7 @@
                   "type": "string"
                 },
                 "instanceType": {
-                  "description": "InstanceType is name of Compute Engine machine type.",
+                  "description": "InstanceType is name of Compute Engine machine type.\nThis field is mutable: changing it drives a rolling node replacement via\nGKE's node pool upgrade strategy (see UpgradeSettings), not an in-place\nresize. It takes precedence over MachineType if both are set.",
                   "type": "string"
                 },
                 "kubernetesLabels": {
@@ -143,7 +152,7 @@
                   "format": "int32"
                 },
                 "machineType": {
-                  "description": "MachineType is the name of a Google Compute Engine [machine\ntype](https://cloud.google.com/compute/docs/machine-types).\nIf unspecified, the default machine type is `e2-medium`.",
+                  "description": "MachineType is the name of a Google Compute Engine [machine\ntype](https://cloud.google.com/compute/docs/machine-types).\nIf unspecified, the default machine type is `e2-medium`.\n\nDeprecated: MachineType duplicates InstanceType (both configure the same\nunderlying GKE node pool machine type) and is retained only for backward\ncompatibility with existing resources that already set it. This field\nremains immutable and will not gain new functionality; use InstanceType\nfor new manifests. If both fields are set, InstanceType takes precedence.",
                   "type": "string"
                 },
                 "management": {
@@ -238,6 +247,14 @@
                         }
                       },
                       "additionalProperties": false
+                    },
+                    "workloadMetadataMode": {
+                      "description": "WorkloadMetadataMode sets the mode for how to expose metadata to workloads running on the node pool.\nValid values are GKE_METADATA and GCE_METADATA. Unset here means unmanaged. See documentation for\nmore details.",
+                      "type": "string",
+                      "enum": [
+                        "GKE_METADATA",
+                        "GCE_METADATA"
+                      ]
                     }
                   },
                   "additionalProperties": false
@@ -246,8 +263,52 @@
                   "description": "Preemptible specifies whether to create nodes using preemptible VM instances.\nPreemptible VMs have a maximum lifetime of 24 hours and may be reclaimed with 30 seconds\nnotice. This field is immutable.",
                   "type": "boolean"
                 },
+                "reservationAffinity": {
+                  "description": "ReservationAffinity specifies whether to utilize reservations for compute. This field is immutable.",
+                  "type": "object",
+                  "required": [
+                    "consumeReservationType"
+                  ],
+                  "properties": {
+                    "consumeReservationType": {
+                      "description": "ConsumeReservationType decides how reservations should be consumed if they exist",
+                      "type": "string",
+                      "enum": [
+                        "NO_RESERVATION",
+                        "ANY_RESERVATION",
+                        "SPECIFIC_RESERVATION",
+                        "ANY_RESERVATION_THEN_FAIL"
+                      ]
+                    },
+                    "key": {
+                      "description": "Key dictates the key that should be used to match the reservation, required only for SPECIFIC_RESERVATION.\nCan only take the value \"compute.googleapis.com/reservation-name\"",
+                      "type": "string",
+                      "enum": [
+                        "compute.googleapis.com/reservation-name"
+                      ]
+                    },
+                    "values": {
+                      "description": "Values are the names of the reservations to match against, required only for SPECIFIC_RESERVATION",
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "additionalProperties": false,
+                  "x-kubernetes-validations": [
+                    {
+                      "rule": "!(self.consumeReservationType == 'SPECIFIC_RESERVATION') || (has(self.key) \u0026\u0026 self.key.size() \u003e 0 \u0026\u0026 has(self.values) \u0026\u0026 self.values.size() \u003e 0 \u0026\u0026 self.values.all(e, e.size() \u003e 0))",
+                      "message": "if using SPECIFIC_RESERVATION, key and values must also be specified"
+                    },
+                    {
+                      "rule": "(self.consumeReservationType == 'SPECIFIC_RESERVATION') || (!has(self.key) \u0026\u0026 (!has(self.values) || self.values.size() == 0))",
+                      "message": "setting key and values is not valid without using the SPECIFIC_RESERVATION type"
+                    }
+                  ]
+                },
                 "scaling": {
-                  "description": "Scaling specifies scaling for the node pool",
+                  "description": "Scaling specifies scaling for the node pool, nil indicates unmanaged",
                   "type": "object",
                   "properties": {
                     "enableAutoscaling": {
@@ -263,12 +324,12 @@
                       ]
                     },
                     "maxCount": {
-                      "description": "MaxCount specifies the maximum number of nodes in the node pool",
+                      "description": "MaxCount specifies the maximum number of nodes in the node pool across all the node pool's zones",
                       "type": "integer",
                       "format": "int32"
                     },
                     "minCount": {
-                      "description": "MinCount specifies the minimum number of nodes in the node pool",
+                      "description": "MinCount specifies the minimum number of nodes in the node pool across all the node pool's zones",
                       "type": "integer",
                       "format": "int32"
                     }
@@ -278,6 +339,88 @@
                 "spot": {
                   "description": "Spot specifies whether to create nodes using Spot VM instances. Spot VMs can be reclaimed at\nany time and are recommended over Preemptible VMs for new workloads. This field is immutable.",
                   "type": "boolean"
+                },
+                "upgradeSettings": {
+                  "description": "UpgradeSettings specifies the rollout strategy GKE uses when a change to\nthis node pool requires replacing nodes, such as an InstanceType change.",
+                  "type": "object",
+                  "properties": {
+                    "blueGreenSettings": {
+                      "description": "BlueGreenSettings are the settings that configure a Blue/Green node\nrollout.",
+                      "type": "object",
+                      "properties": {
+                        "nodePoolSoakDuration": {
+                          "description": "NodePoolSoakDuration is the length of time that node pools should have to 'soak' before\nthe rollout moves on to the next phase.",
+                          "type": "string"
+                        },
+                        "standardRolloutPolicy": {
+                          "description": "StandardRolloutPolicy is the policy applied during the rollout of new nodes",
+                          "type": "object",
+                          "properties": {
+                            "batchNodeCount": {
+                              "description": "BatchNodeCount is the size (as a number of nodes) of each of the batches where changes are applied",
+                              "type": "integer",
+                              "format": "int32",
+                              "minimum": 0
+                            },
+                            "batchPercentage": {
+                              "description": "BatchPercentage is the size (as an integer percentage) of each of the batches where changes are applied",
+                              "type": "integer",
+                              "format": "int32",
+                              "maximum": 100,
+                              "minimum": 1
+                            },
+                            "batchSoakDuration": {
+                              "description": "BatchSoakDuration indicates how long each batch should 'soak' after changes are applied before moving on",
+                              "type": "string"
+                            }
+                          },
+                          "additionalProperties": false,
+                          "x-kubernetes-validations": [
+                            {
+                              "rule": "(has(self.batchPercentage) \u0026\u0026 !has(self.batchNodeCount)) || (!has(self.batchPercentage) \u0026\u0026 has(self.batchNodeCount))",
+                              "message": "batchPercentage and batchNodeCount are mutually exclusive, and at least one must be included"
+                            }
+                          ]
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "maxSurge": {
+                      "description": "MaxSurge is the number of extra nodes to add to the node pool during an\nupgrade. Only applies when Strategy is SURGE. Default value is 1.",
+                      "type": "integer",
+                      "format": "int32",
+                      "minimum": 0
+                    },
+                    "maxUnavailable": {
+                      "description": "MaxUnavailable is the number of nodes that can be simultaneously\nunavailable during an upgrade. Only applies when Strategy is SURGE.\nDefault value is 0.",
+                      "type": "integer",
+                      "format": "int32",
+                      "minimum": 0
+                    },
+                    "strategy": {
+                      "description": "Strategy is the upgrade strategy to use for the node pool.",
+                      "type": "string",
+                      "enum": [
+                        "SURGE",
+                        "BLUE_GREEN"
+                      ]
+                    }
+                  },
+                  "additionalProperties": false,
+                  "x-kubernetes-validations": [
+                    {
+                      "rule": "!(has(self.strategy) \u0026\u0026 self.strategy == 'BLUE_GREEN') || (has(self.blueGreenSettings) \u0026\u0026 has(self.blueGreenSettings.standardRolloutPolicy))",
+                      "message": "BLUE_GREEN requires blueGreenSettings and standardRolloutPolicy"
+                    },
+                    {
+                      "rule": "!((!(has(self.strategy)) || self.strategy == 'SURGE') \u0026\u0026 has(self.blueGreenSettings))",
+                      "message": "blueGreenSettings can only be set with a BLUE_GREEN strategy"
+                    },
+                    {
+                      "rule": "!(has(self.strategy) \u0026\u0026 self.strategy == 'BLUE_GREEN' \u0026\u0026 (has(self.maxSurge) || has(self.maxUnavailable)))",
+                      "message": "cannot set maxSurge or maxUnavailable with a BLUE_GREEN strategy"
+                    }
+                  ]
                 }
               },
               "additionalProperties": false
