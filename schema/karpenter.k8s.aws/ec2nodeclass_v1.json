@@ -22,6 +22,14 @@
         "subnetSelectorTerms"
       ],
       "properties": {
+        "amiDriftAction": {
+          "description": "AMIDriftAction controls how Karpenter resolves AMI drift. ReplaceNode, the default, replaces the node.\nReplaceRootVolume replaces the instance's root volume from the new AMI in place, when AMI drift is the\nonly drift and every in-place check passes; otherwise the node is replaced.",
+          "type": "string",
+          "enum": [
+            "ReplaceNode",
+            "ReplaceRootVolume"
+          ]
+        },
         "amiFamily": {
           "description": "AMIFamily dictates the UserData format and default BlockDeviceMappings used when generating launch templates.\nThis field is optional when using an alias amiSelectorTerm, and the value will be inferred from the alias'\nfamily. When an alias is specified, this field may only be set to its corresponding family or 'Custom'. If no\nalias is specified, this field is required.\nNOTE: We ignore the AMIFamily for hashing here because we hash the AMIFamily dynamically by using the alias using\nthe AMIFamily() helper function",
           "type": "string",
@@ -70,7 +78,8 @@
               },
               "name": {
                 "description": "Name is the ami name in EC2.\nThis value is the name field, which is different from the name tag.",
-                "type": "string"
+                "type": "string",
+                "minLength": 1
               },
               "owner": {
                 "description": "Owner is the owner for the ami.\nYou can specify a combination of AWS account IDs, \"self\", \"amazon\", and \"aws-marketplace\"",
@@ -78,12 +87,14 @@
               },
               "ssmParameter": {
                 "description": "SSMParameter is the name (or ARN) of the SSM parameter containing the Image ID.",
-                "type": "string"
+                "type": "string",
+                "minLength": 1
               },
               "tags": {
                 "description": "Tags is a map of key/value tags used to select amis.\nSpecifying '*' for a value selects all values for a given tag key.",
                 "type": "object",
                 "maxProperties": 20,
+                "minProperties": 1,
                 "additionalProperties": {
                   "type": "string"
                 },
@@ -144,7 +155,7 @@
                     "type": "boolean"
                   },
                   "iops": {
-                    "description": "IOPS is the number of I/O operations per second (IOPS). For gp3, io1, and io2 volumes,\nthis represents the number of IOPS that are provisioned for the volume. For\ngp2 volumes, this represents the baseline performance of the volume and the\nrate at which the volume accumulates I/O credits for bursting.\n\nThe following are the supported values for each volume type:\n\n   * gp3: 3,000-16,000 IOPS\n\n   * io1: 100-64,000 IOPS\n\n   * io2: 100-64,000 IOPS\n\nFor io1 and io2 volumes, we guarantee 64,000 IOPS only for Instances built\non the Nitro System (https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/instance-types.html#ec2-nitro-instances).\nOther instance families guarantee performance up to 32,000 IOPS.\n\nThis parameter is supported for io1, io2, and gp3 volumes only. This parameter\nis not supported for gp2, st1, sc1, or standard volumes.",
+                    "description": "IOPS is the number of I/O operations per second (IOPS). For gp3, gp3a, io1, io2, and io2a volumes,\nthis represents the number of IOPS that are provisioned for the volume. For\ngp2 volumes, this represents the baseline performance of the volume and the\nrate at which the volume accumulates I/O credits for bursting.\n\nThe following are the supported values for each volume type:\n\n   * gp3: 3,000-80,000 IOPS\n\n   * gp3a: 1,000-80,000 IOPS\n\n   * io1: 100-64,000 IOPS\n\n   * io2: 100-256,000 IOPS\n\n   * io2a: 100-256,000 IOPS\n\nFor io1 volumes, we guarantee 64,000 IOPS and for io2 and io2a volumes 256,000 IOPS only\nfor Instances built on the Nitro System (https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/instance-types.html#ec2-nitro-instances).\nOther instance families guarantee performance up to 32,000 IOPS.\n\nThis parameter is supported for io1, io2, io2a, gp3, and gp3a volumes only. This parameter\nis not supported for gp2, st1, sc1, or standard volumes.",
                     "type": "integer",
                     "format": "int64"
                   },
@@ -157,7 +168,7 @@
                     "type": "string"
                   },
                   "throughput": {
-                    "description": "Throughput to provision for a gp3 volume, with a maximum of 1,000 MiB/s.\nValid Range: Minimum value of 125. Maximum value of 1000.",
+                    "description": "Throughput to provision for a gp3 or gp3a volume, with a maximum of 2,000 MiB/s.\nValid Range: Minimum value of 125. Maximum value of 2000.",
                     "type": "integer",
                     "format": "int64"
                   },
@@ -169,9 +180,15 @@
                     "minimum": 100
                   },
                   "volumeSize": {
-                    "description": "VolumeSize in `Gi`, `G`, `Ti`, or `T`. You must specify either a snapshot ID or\na volume size. The following are the supported volumes sizes for each volume\ntype:\n\n   * gp2 and gp3: 1-16,384\n\n   * io1 and io2: 4-16,384\n\n   * st1 and sc1: 125-16,384\n\n   * standard: 1-1,024",
+                    "description": "VolumeSize is a quantity in `Gi`, `G`, `Ti`, or `T`, or a CEL expression evaluated per instance type\nto compute the volume size. Expressions may reference instance_type, vcpus, memory_mib, default_enis,\nips_per_eni, and max_pods, and require the NodeClassCEL feature gate. Numeric expression results are\ninterpreted as GiB, truncated to a whole number, and must be between 1 and 59000. You must specify\neither a snapshot ID or a volume size. The following are the supported volume sizes for each volume\ntype:\n\n   * gp2: 1-16,384\n\n   * gp3: 1-65,536\n\n   * gp3a: 1-65,536\n\n   * io1: 4-16,384\n\n   * io2: 4-65,536\n\n   * io2a: 4-65,536\n\n   * st1 and sc1: 125-16,384\n\n   * standard: 1-1,024",
                     "type": "string",
-                    "pattern": "^((?:[1-9][0-9]{0,3}|[1-4][0-9]{4}|[5][0-8][0-9]{3}|59000)Gi|(?:[1-9][0-9]{0,3}|[1-5][0-9]{4}|[6][0-3][0-9]{3}|64000)G|([1-9]||[1-5][0-7]|58)Ti|([1-9]||[1-5][0-9]|6[0-3]|64)T)$"
+                    "maxLength": 512,
+                    "x-kubernetes-validations": [
+                      {
+                        "rule": "self.matches('^((?:[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-6])Gi|(?:[1-9][0-9]{0,3}|[1-6][0-9]{4}|70[0-2][0-9]{2}|703[0-5][0-9]|7036[0-8])G|(?:[1-9]|[1-5][0-9]|6[0-4])Ti|(?:[1-9]|[1-6][0-9]|70)T)$') || self.matches('instance_type|vcpus|memory_mib|default_enis|ips_per_eni|max_pods')",
+                        "message": "volumeSize must be a quantity in Gi, G, Ti, or T, or a CEL expression referencing an instance type variable"
+                      }
+                    ]
                   },
                   "volumeType": {
                     "description": "VolumeType of the block device.\nFor more information, see Amazon EBS volume types (https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/EBSVolumeTypes.html)\nin the Amazon Elastic Compute Cloud User Guide.",
@@ -180,10 +197,12 @@
                       "standard",
                       "io1",
                       "io2",
+                      "io2a",
                       "gp2",
                       "sc1",
                       "st1",
-                      "gp3"
+                      "gp3",
+                      "gp3a"
                     ]
                   }
                 },
@@ -196,6 +215,10 @@
                   {
                     "rule": "!has(self.volumeInitializationRate) || (has(self.snapshotID) \u0026\u0026 self.snapshotID != '')",
                     "message": "snapshotID must be set when volumeInitializationRate is set"
+                  },
+                  {
+                    "rule": "!has(self.volumeType) || !(self.volumeType in ['io1', 'io2', 'io2a']) || has(self.iops)",
+                    "message": "iops must be set when volumeType is io1, io2, or io2a"
                   }
                 ]
               },
@@ -242,6 +265,7 @@
                 "description": "Tags is a map of key/value tags used to select capacity reservations.\nSpecifying '*' for a value selects all values for a given tag key.",
                 "type": "object",
                 "maxProperties": 20,
+                "minProperties": 1,
                 "additionalProperties": {
                   "type": "string"
                 },
@@ -515,12 +539,14 @@
               },
               "name": {
                 "description": "Name is the security group name in EC2.\nThis value is the name field, which is different from the name tag.",
-                "type": "string"
+                "type": "string",
+                "minLength": 1
               },
               "tags": {
                 "description": "Tags is a map of key/value tags used to select security groups.\nSpecifying '*' for a value selects all values for a given tag key.",
                 "type": "object",
                 "maxProperties": 20,
+                "minProperties": 1,
                 "additionalProperties": {
                   "type": "string"
                 },
@@ -570,6 +596,7 @@
                 "description": "Tags is a map of key/value tags used to select subnets\nSpecifying '*' for a value selects all values for a given tag key.",
                 "type": "object",
                 "maxProperties": 20,
+                "minProperties": 1,
                 "additionalProperties": {
                   "type": "string"
                 },
@@ -694,6 +721,28 @@
               "id": {
                 "description": "ID of the AMI",
                 "type": "string"
+              },
+              "inPlaceUpgrade": {
+                "description": "InPlaceUpgrade reports whether nodes can move to this AMI by replacing their root volume in place.\nSet only when amiDriftAction is ReplaceRootVolume.",
+                "type": "object",
+                "required": [
+                  "supported"
+                ],
+                "properties": {
+                  "message": {
+                    "description": "Message describes the failed check when Reason is Unknown or ChecksIncomplete.",
+                    "type": "string"
+                  },
+                  "reason": {
+                    "description": "Reason names the check that failed when Supported is false.",
+                    "type": "string"
+                  },
+                  "supported": {
+                    "description": "Supported is true when nodes can move to this AMI in place, subject to per-node checks.",
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false
               },
               "name": {
                 "description": "Name of the AMI",
