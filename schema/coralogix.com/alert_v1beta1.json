@@ -2702,6 +2702,67 @@
               },
               "additionalProperties": false
             },
+            "ollyWatcher": {
+              "description": "Configuration for Olly watcher alerts",
+              "type": "object",
+              "required": [
+                "environments",
+                "services"
+              ],
+              "properties": {
+                "environments": {
+                  "description": "The names of the environments in which to monitor the services. At least one environment is required. Olly monitors only the pairs where a chosen service runs in a chosen environment. The order has no meaning, and a repeated name counts once.",
+                  "type": "array",
+                  "maxItems": 100,
+                  "minItems": 1,
+                  "items": {
+                    "type": "string",
+                    "maxLength": 256,
+                    "minLength": 1
+                  },
+                  "x-kubernetes-list-type": "set"
+                },
+                "noDataPolicy": {
+                  "description": "What happens to a service and environment pair that Olly cannot check, for example because its telemetry stopped. A read returns this field only when the client set it.",
+                  "type": "object",
+                  "required": [
+                    "state"
+                  ],
+                  "properties": {
+                    "autoRetireSeconds": {
+                      "description": "The timeframe in seconds for auto retiring values that were detected as no-data. accepts only multiples of 60 seconds",
+                      "type": "integer",
+                      "format": "int32",
+                      "minimum": 60
+                    },
+                    "state": {
+                      "description": "The state to which the alert falls back to when theres no data (replaces UndetectedValuesManagement - this feature is being released gradually and might not be available for all customers yet)",
+                      "type": "string",
+                      "enum": [
+                        "ok",
+                        "alerting",
+                        "keepLast",
+                        "noData"
+                      ]
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "services": {
+                  "description": "The names of the services to monitor. At least one service is required. The order has no meaning, and a repeated name counts once.",
+                  "type": "array",
+                  "maxItems": 100,
+                  "minItems": 1,
+                  "items": {
+                    "type": "string",
+                    "maxLength": 256,
+                    "minLength": 1
+                  },
+                  "x-kubernetes-list-type": "set"
+                }
+              },
+              "additionalProperties": false
+            },
             "sloThreshold": {
               "description": "Configuration for SLO-based alerts",
               "type": "object",
@@ -3514,8 +3575,8 @@
           "additionalProperties": false,
           "x-kubernetes-validations": [
             {
-              "rule": "(has(self.logsImmediate) ? 1 : 0) + (has(self.tracingImmediate) ? 1 : 0) + (has(self.logsThreshold) ? 1 : 0) + (has(self.logsRatioThreshold) ? 1 : 0) + (has(self.logsTimeRelativeThreshold) ? 1 : 0) + (has(self.metricThreshold) ? 1 : 0) + (has(self.tracingThreshold) ? 1 : 0) + (has(self.flow) ? 1 : 0) + (has(self.logsAnomaly) ? 1 : 0) + (has(self.metricAnomaly) ? 1 : 0) + (has(self.logsNewValue) ? 1 : 0) + (has(self.logsUniqueCount) ? 1 : 0) + (has(self.sloThreshold) ? 1 : 0) + (has(self.analyticsResultCount) ? 1 : 0) + (has(self.analyticsThreshold) ? 1 : 0) + (has(self.dataprimeResultCount) ? 1 : 0) + (has(self.dataprimeThreshold) ? 1 : 0) == 1",
-              "message": "Exactly one of logsImmediate, tracingImmediate, logsThreshold, logsRatioThreshold, logsTimeRelativeThreshold, metricThreshold, tracingThreshold, flow, logsAnomaly, metricAnomaly, logsNewValue, logsUniqueCount, sloThreshold, analyticsResultCount, analyticsThreshold, dataprimeResultCount, dataprimeThreshold must be set"
+              "rule": "(has(self.logsImmediate) ? 1 : 0) + (has(self.tracingImmediate) ? 1 : 0) + (has(self.logsThreshold) ? 1 : 0) + (has(self.logsRatioThreshold) ? 1 : 0) + (has(self.logsTimeRelativeThreshold) ? 1 : 0) + (has(self.metricThreshold) ? 1 : 0) + (has(self.tracingThreshold) ? 1 : 0) + (has(self.flow) ? 1 : 0) + (has(self.logsAnomaly) ? 1 : 0) + (has(self.metricAnomaly) ? 1 : 0) + (has(self.logsNewValue) ? 1 : 0) + (has(self.logsUniqueCount) ? 1 : 0) + (has(self.sloThreshold) ? 1 : 0) + (has(self.analyticsResultCount) ? 1 : 0) + (has(self.analyticsThreshold) ? 1 : 0) + (has(self.ollyWatcher) ? 1 : 0) + (has(self.dataprimeResultCount) ? 1 : 0) + (has(self.dataprimeThreshold) ? 1 : 0) == 1",
+              "message": "Exactly one of logsImmediate, tracingImmediate, logsThreshold, logsRatioThreshold, logsTimeRelativeThreshold, metricThreshold, tracingThreshold, flow, logsAnomaly, metricAnomaly, logsNewValue, logsUniqueCount, sloThreshold, analyticsResultCount, analyticsThreshold, ollyWatcher, dataprimeResultCount, dataprimeThreshold must be set"
             }
           ]
         },
@@ -3693,9 +3754,30 @@
               }
             },
             "overrides": {
-              "description": "Case settings that this alert sets for the cases that it creates. When omitted, the value from the labels or the company case settings applies. Replace is a full overwrite: omitting overrides removes the overrides.",
+              "description": "Case settings that this alert sets for the cases that it creates. Each setting of a new case comes from these overrides first, then from the first label override whose label matches, then from the company case settings. When omitted, the label overrides and the company case settings apply. Replace is a full overwrite: omitting overrides removes the overrides.",
               "type": "object",
               "properties": {
+                "autoResolve": {
+                  "description": "Inactivity auto resolution of the cases that this alert creates: when enabled, a case with no update for inactivePeriod is resolved. This is not autoResolveMode, which resolves the case when the alert resolves. It has no effect on cases of an alert whose autoResolveMode is ALERT_DEF_CASE_AUTO_RESOLVE_MODE_DISABLED. When omitted, the value from the labels or the company case settings applies. When present, the value replaces it as a whole. enabled set to false turns off inactivity auto resolution for these cases.",
+                  "type": "object",
+                  "required": [
+                    "enabled",
+                    "inactivePeriod"
+                  ],
+                  "properties": {
+                    "enabled": {
+                      "description": "Enable or disable inactivity auto resolution for these cases. Required, also when false.",
+                      "type": "boolean"
+                    },
+                    "inactivePeriod": {
+                      "description": "Time without an update after which a case is resolved. Required, also when enabled is false. Whole number of seconds from 0s to 7776000s (90 days), both included, for example 3600s is 1 hour. With enabled true, 0s means that a case with no update is resolved the next time the inactivity resolver runs.",
+                      "type": "string",
+                      "maxLength": 8,
+                      "minLength": 2
+                    }
+                  },
+                  "additionalProperties": false
+                },
                 "kpi": {
                   "description": "KPI thresholds for the cases that this alert creates. When omitted, the value from the labels or the company case settings applies. When present, the value replaces it as a whole for these cases. An empty thresholds list turns off all KPI timers of these cases.",
                   "type": "object",
@@ -3806,6 +3888,18 @@
                     }
                   },
                   "additionalProperties": false
+                },
+                "resolutionSnoozePeriod": {
+                  "description": "Time after a case of this alert is resolved during which new triggers of the alert do not open a new case. When omitted, the value from the labels or the company case settings applies. When present, the value replaces it. 0s is valid and means that there is no cooldown. Whole number of seconds, zero or more, for example 600s is 10 minutes.",
+                  "type": "string",
+                  "maxLength": 12,
+                  "minLength": 2
+                },
+                "suppressionPeriod": {
+                  "description": "Time that a new case of this alert waits before it becomes active. When omitted, the value from the labels or the company case settings applies. When present, the value replaces it. 0s is valid and means that the case becomes active immediately. Whole number of seconds, zero or more, for example 300s is 5 minutes.",
+                  "type": "string",
+                  "maxLength": 12,
+                  "minLength": 2
                 }
               },
               "additionalProperties": false
