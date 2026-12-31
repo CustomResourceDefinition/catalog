@@ -116,13 +116,28 @@
             ]
           }
         },
+        "rollout": {
+          "description": "Rollout controls how instances of this ResourceGraphDefinition adopt new\ngraph revisions. It is policy, not graph content: changing it does not\nissue a new GraphRevision.\n\nRequires the GraphRevisionPinning feature gate.",
+          "type": "object",
+          "properties": {
+            "strategy": {
+              "description": "Strategy selects the rollout strategy for instances of this\nResourceGraphDefinition.\n\n\"Latest\" (the default) reconciles every instance against the most\nrecent graph revision. \"Manual\" keeps each instance on the revision it\nalready reconciled against until the kro.run/graph-revision annotation\nmoves it.",
+              "type": "string",
+              "default": "Latest",
+              "enum": [
+                "Latest",
+                "Manual"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
         "schema": {
           "description": "Schema defines the structure of instances created from this ResourceGraphDefinition.\nIt specifies the API version, kind, and fields (spec/status) for the generated CRD.\nUse SimpleSchema syntax to define the instance schema concisely.",
           "type": "object",
           "required": [
             "apiVersion",
-            "kind",
-            "scope"
+            "kind"
           ],
           "properties": {
             "additionalPrinterColumns": {
@@ -167,15 +182,10 @@
               }
             },
             "apiVersion": {
-              "description": "APIVersion is the version identifier for the generated CRD.\nMust follow Kubernetes versioning conventions (v1, v1alpha1, v1beta1, etc.).\nThis field is immutable after creation.\nExample: \"v1alpha1\", \"v1\", \"v2beta1\"",
+              "description": "APIVersion is the version identifier for the generated CRD, and the\nversion instances are stored under (the \"hub\" version).\nMust follow Kubernetes versioning conventions (v1, v1alpha1, v1beta1, etc.).\nIt may only move forward in Kubernetes version priority, and only with\nthe MultiVersionSchema feature gate enabled; the controller rejects any\nother change. The previous hub must be listed under previousVersions\nuntil no object is stored under it.\nExample: \"v1alpha1\", \"v1\", \"v2beta1\"",
               "type": "string",
-              "pattern": "^v[0-9]+(alpha[0-9]+|beta[0-9]+)?$",
-              "x-kubernetes-validations": [
-                {
-                  "rule": "self == oldSelf",
-                  "message": "apiVersion is immutable"
-                }
-              ]
+              "maxLength": 63,
+              "pattern": "^v[0-9]+(alpha[0-9]+|beta[0-9]+)?$"
             },
             "categories": {
               "description": "Categories is a list of grouped resources this custom resource belongs to.\nResources in a category can be retrieved together with `kubectl get \u003ccategory\u003e`.\nExample: [\"kro\"] makes instances appear in `kubectl get kro`.",
@@ -254,6 +264,55 @@
                 }
               ]
             },
+            "previousVersions": {
+              "description": "PreviousVersions declares additional, read-only versions of the\ngenerated CRD that the API server keeps serving while objects stored\nunder them are migrated to apiVersion. Every previous version must have\na lower Kubernetes version priority than apiVersion.\n\nkro converts between versions with strategy None: the stored object is\nserved verbatim under every version, so a previous version's schema must\naccept what the hub schema stores.\n\nRequires the MultiVersionSchema feature gate.",
+              "type": "array",
+              "maxItems": 32,
+              "items": {
+                "description": "PreviousSchemaVersion is one additional served version of the generated CRD.",
+                "type": "object",
+                "required": [
+                  "apiVersion"
+                ],
+                "properties": {
+                  "apiVersion": {
+                    "description": "APIVersion is this version's identifier. It must differ from, and have a\nlower Kubernetes version priority than, schema.apiVersion.",
+                    "type": "string",
+                    "maxLength": 63,
+                    "pattern": "^v[0-9]+(alpha[0-9]+|beta[0-9]+)?$"
+                  },
+                  "deprecated": {
+                    "description": "Deprecated marks this version deprecated. kubectl warns on every request\nto a deprecated version.",
+                    "type": "boolean"
+                  },
+                  "deprecationWarning": {
+                    "description": "DeprecationWarning replaces the default deprecation warning. Ignored\nunless Deprecated is set.",
+                    "type": "string",
+                    "maxLength": 256
+                  },
+                  "served": {
+                    "description": "Served controls whether the API server serves this version. Defaults to\ntrue. A version may only stop being served once nothing is stored under\nit and no pinned graph revision still uses it.",
+                    "type": "boolean",
+                    "default": true
+                  },
+                  "spec": {
+                    "description": "Spec is this version's instance spec in SimpleSchema syntax, with the\nsame grammar as schema.spec.",
+                    "type": "object",
+                    "x-kubernetes-preserve-unknown-fields": true
+                  },
+                  "types": {
+                    "description": "Types holds the custom type definitions referenced by this version's\nSpec. Previous versions carry their own types because the hub's types\nevolve with the hub schema.",
+                    "type": "object",
+                    "x-kubernetes-preserve-unknown-fields": true
+                  }
+                },
+                "additionalProperties": false
+              },
+              "x-kubernetes-list-map-keys": [
+                "apiVersion"
+              ],
+              "x-kubernetes-list-type": "map"
+            },
             "scope": {
               "description": "Scope determines whether the generated instance CRD is Namespaced or Cluster scoped.\nDefaults to Namespaced to preserve existing behaviour. This field is immutable after creation.",
               "type": "string",
@@ -294,9 +353,26 @@
               "description": "Types is a map of custom type definitions that can be referenced in the Spec.\nThis allows you to define reusable complex types using SimpleSchema syntax.\nReference custom types in Spec using the type name.\nExample: {\"Server\": {\"host\": \"string\", \"port\": \"integer\"}}",
               "type": "object",
               "x-kubernetes-preserve-unknown-fields": true
+            },
+            "validation": {
+              "description": "Validation defines constraints on instance fields.",
+              "type": "object",
+              "properties": {
+                "spec": {
+                  "description": "Spec constrains the instance spec object using marker-only SimpleSchema syntax.\nSupported markers are required, description, immutable, and validation.\nExample: \"required=true\"",
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false
             }
           },
-          "additionalProperties": false
+          "additionalProperties": false,
+          "x-kubernetes-validations": [
+            {
+              "rule": "self.apiVersion == oldSelf.apiVersion || (has(self.previousVersions) \u0026\u0026 self.previousVersions.exists(v, v.apiVersion == oldSelf.apiVersion)) || (has(oldSelf.previousVersions) \u0026\u0026 oldSelf.previousVersions.exists(v, v.apiVersion == self.apiVersion))",
+              "message": "apiVersion may only change when its previous value is listed under previousVersions"
+            }
+          ]
         }
       },
       "additionalProperties": false
@@ -309,7 +385,7 @@
           "description": "Conditions represent the latest available observations of the ResourceGraphDefinition's state.\nCommon condition types include \"Ready\", \"GraphRevisionsResolved\", \"GraphAccepted\",\n\"KindReady\", and \"ControllerReady\".",
           "type": "array",
           "items": {
-            "description": "Condition is the common struct used by all CRDs managed by ACK service\ncontrollers to indicate terminal states  of the CR and its backend AWS\nservice API resource",
+            "description": "Condition describes one aspect of the observed state of an object managed by\nkro: a ResourceGraphDefinition, Graph, GraphRevision, or an instance of an\nRGD-generated kind. Conditions are reported in the object's status.conditions\nlist, which holds at most one entry per Type.",
             "type": "object",
             "required": [
               "status",
